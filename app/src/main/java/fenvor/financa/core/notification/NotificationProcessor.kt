@@ -83,7 +83,7 @@ class NotificationProcessor(
                 data.card(app.cardId)?.takeIf { !it.archived }?.id,
                 data.activeCards,
                 fallbackDescription = app.label,
-            )
+            )?.let { data.linkFixed(it, itemDescription = true) }
             ?: return@withLock
         moves.entries.removeAll { n.postedAtMillis - it.value > MOVE_WINDOW_MS }
         // Looked up again: the user may have edited or deleted the first half meanwhile.

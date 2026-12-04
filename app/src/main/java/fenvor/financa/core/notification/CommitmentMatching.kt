@@ -4,13 +4,17 @@ import fenvor.financa.core.model.Commitment
 import fenvor.financa.core.model.FinanceData
 import fenvor.financa.core.model.Transaction
 import fenvor.financa.core.model.TransactionSource
+import fenvor.financa.core.model.TransactionType
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 
 // shortcut: one margin for every item (salary and bills vary, installments barely do); make it per item if users ask.
 private const val FIXED_MARGIN = 0.30
 private const val INSTALLMENT_MARGIN = 0.02
+private const val LOOSE_MARGIN = 0.05
+private const val LOOSE_DAYS = 5L
 
 /**
  * The transaction to save for a notification ([text] is its title and text) that is an occurrence of
@@ -48,5 +52,26 @@ fun FinanceData.bookCommitment(parsed: ParsedNotification, text: String, date: L
         source = TransactionSource.NOTIFICATION,
         commitmentId = fixed.id,
         method = parsed.method,
+    )
+}
+
+/**
+ * [t] as the occurrence of the fixed item it most likely is when nothing named it (a salary notification
+ * without the keyword, a bill typed by hand): the only fixed item still pending that month of the same
+ * type, on the same account or card, within 5% of its amount and 5 days of its due day. It gets the
+ * item's category if it has none, and with [itemDescription] its description too. Otherwise [t] unchanged.
+ */
+fun FinanceData.linkFixed(t: Transaction, itemDescription: Boolean = false): Transaction {
+    if (t.commitmentId != null || t.type == TransactionType.TRANSFER) return t
+    val month = YearMonth.from(t.date)
+    val c = pendingFixed(month).singleOrNull { c ->
+        c.type == t.type && c.accountId == t.accountId && c.cardId == t.cardId &&
+            abs(t.amountCents - c.amountCents) <= c.amountCents * LOOSE_MARGIN &&
+            abs(ChronoUnit.DAYS.between(c.dueIn(month), t.date)) <= LOOSE_DAYS
+    } ?: return t
+    return t.copy(
+        commitmentId = c.id,
+        categoryId = t.categoryId ?: c.categoryId,
+        description = if (itemDescription) c.description else t.description,
     )
 }

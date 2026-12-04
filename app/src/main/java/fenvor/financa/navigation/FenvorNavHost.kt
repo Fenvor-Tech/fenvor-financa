@@ -201,6 +201,10 @@ fun FenvorNavHost(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                                 onFilterChange = { filter = it },
                                 onTransactionClick = { backStack.add(TransactionFormKey(it)) },
                                 onPlannedClick = { backStack.add(AddKey(fixedId = it.fixedId, fixedDay = it.date.toEpochDay())) },
+                                onLinkPlanned = { transactionId, fixedId ->
+                                    data.transactions.firstOrNull { it.id == transactionId }
+                                        ?.let { vm.saveTransactions(listOf(it.copy(commitmentId = fixedId))) }
+                                },
                                 contentPadding = padding,
                             )
                         }

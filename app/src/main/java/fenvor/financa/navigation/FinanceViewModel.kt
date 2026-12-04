@@ -6,6 +6,7 @@ import fenvor.financa.core.model.Account
 import fenvor.financa.core.model.Category
 import fenvor.financa.core.model.CreditCard
 import fenvor.financa.core.model.FinanceData
+import fenvor.financa.core.notification.linkFixed
 import fenvor.financa.core.model.Transaction
 import fenvor.financa.feature.transactions.FormSave
 import androidx.lifecycle.ViewModel
@@ -47,7 +48,10 @@ class FinanceViewModel(private val repository: FinanceRepository) : ViewModel() 
     fun save(form: FormSave) {
         viewModelScope.launch {
             if (form.commitment == null) {
-                repository.saveTransactions(form.transactions)
+                // A new one-off transaction that is a fixed item's occurrence typed by hand counts as it.
+                val one = form.transactions.singleOrNull()?.takeIf { it.id == 0L }
+                val data = data.value
+                repository.saveTransactions(if (one != null && data != null) listOf(data.linkFixed(one)) else form.transactions)
             } else {
                 repository.saveCommitment(form.commitment, form.transactions)
             }

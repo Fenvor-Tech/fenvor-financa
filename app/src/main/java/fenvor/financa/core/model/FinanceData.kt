@@ -67,6 +67,16 @@ data class FinanceData(
             transactions.none { it.commitmentId == c.id && YearMonth.from(it.date) == month }
     }
 
+    /**
+     * Transactions of [month] not linked to anything that could be fixed item [c]'s occurrence: same type,
+     * same account or card, closest amount first.
+     */
+    fun fixedCandidates(c: Commitment, month: YearMonth): List<Transaction> =
+        inMonth(month)
+            .filter { it.commitmentId == null && it.type == c.type && it.accountId == c.accountId && it.cardId == c.cardId }
+            .sortedBy { kotlin.math.abs(it.amountCents - c.amountCents) }
+            .take(MAX_CANDIDATES)
+
     /** The installments of plan [c] still saved, in order. */
     fun installmentsOf(c: Commitment): List<Transaction> =
         transactions.filter { it.commitmentId == c.id }.sortedBy { it.installment?.number ?: 0 }
@@ -106,6 +116,8 @@ data class FinanceData(
     }
 
     companion object {
+        private const val MAX_CANDIDATES = 5
+
         val Empty = FinanceData(emptyList(), emptyList(), emptyList(), emptyList())
     }
 }
