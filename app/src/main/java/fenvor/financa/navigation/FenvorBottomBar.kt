@@ -8,18 +8,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,6 +34,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -47,8 +48,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Bottom navigation: four icon-only tabs, each filling an equal slot (the whole slot of the active
- * tab is tinted), and a larger hexagonal + button in the middle that rises above the bar.
+ * Bottom navigation: a floating pill above the gesture area with four icon-only tabs (the active
+ * one gets a tinted pill) and a larger hexagonal + button in the middle that rises above it.
  */
 @Composable
 fun FenvorBottomBar(
@@ -59,15 +60,21 @@ fun FenvorBottomBar(
 ) {
     val colors = FenvorTheme.colors
     val haptic = LocalHapticFeedback.current
-    // The bar reaches the screen's bottom edge so the active tint covers the gesture area too;
-    // each slot pads its own content above that area.
-    val gestureArea = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Row(
         modifier
             .fillMaxWidth()
-            .background(colors.bg2)
-            .drawBehind { drawLine(colors.border, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }
-            .height(BarHeight + gestureArea)
+            .navigationBarsPadding()
+            .padding(start = BarMargin, end = BarMargin, bottom = BarMargin)
+            .height(BarHeight)
+            // No clip: the + button must stay visible above the pill's top edge.
+            .shadow(16.dp, PillShape, clip = false, ambientColor = Color.Black.copy(alpha = 0.5f), spotColor = Color.Black.copy(alpha = 0.5f))
+            // Drawn behind, not with Modifier.border, which would paint over the + button.
+            .drawBehind {
+                val outline = PillShape.createOutline(size, layoutDirection, this)
+                drawOutline(outline, colors.bg2)
+                drawOutline(outline, colors.border, style = Stroke(1.dp.toPx()))
+            }
+            .padding(horizontal = 6.dp)
             .selectableGroup(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -99,13 +106,14 @@ private fun BarItem(
     Box(
         modifier
             .fillMaxHeight()
+            .padding(vertical = 6.dp, horizontal = 2.dp)
+            .clip(PillShape)
             .background(tile)
-            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-            .navigationBarsPadding(),
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         // No visible label, so the icon carries the tab name for TalkBack.
-        Icon(painterResource(destination.icon), contentDescription = destination.label, tint = icon, modifier = Modifier.size(31.dp))
+        Icon(painterResource(destination.icon), contentDescription = destination.label, tint = icon, modifier = Modifier.size(27.dp))
     }
 }
 
@@ -114,7 +122,7 @@ private fun AddButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = FenvorTheme.colors
     val haptic = LocalHapticFeedback.current
     val label = "Adicionar"
-    Box(modifier.fillMaxHeight().navigationBarsPadding(), contentAlignment = Alignment.Center) {
+    Box(modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
         Box(
             Modifier
                 .offset(y = -AddButtonRise) // rises above the bar's top edge
@@ -132,7 +140,7 @@ private fun AddButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
                 painterResource(R.drawable.ic_add),
                 contentDescription = label,
                 tint = Color.White,
-                modifier = Modifier.size(34.dp),
+                modifier = Modifier.size(32.dp),
             )
         }
     }
@@ -163,9 +171,11 @@ private object HexagonShape : Shape {
     }
 }
 
-private val BarHeight = 64.dp
-private val AddButtonSize = 70.dp
-private val AddButtonRise = 18.dp
+private val PillShape = RoundedCornerShape(percent = 50)
+private val BarHeight = 60.dp
+private val BarMargin = 12.dp
+private val AddButtonSize = 66.dp
+private val AddButtonRise = 8.dp // puts the hexagon's rounded bottom tip level with the tabs' tinted pill
 
 /** How far the + button sticks up above the bar; screens keep their bottom controls clear of it. */
 val AddButtonOverhang = (AddButtonSize - BarHeight) / 2 + AddButtonRise
