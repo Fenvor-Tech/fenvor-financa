@@ -50,21 +50,37 @@ data class TransactionsUiState(
     val balanceCents: Long get() = incomeCents - expenseCents
 
     companion object {
-        /** Transactions of [month] matching [filter], newest day first. */
-        fun from(data: FinanceData, month: YearMonth, filter: TransactionFilter): TransactionsUiState {
+        /**
+         * Transactions of [month] matching [filter], newest day first. From [today]'s month on, the fixed
+         * items not seen yet that month show up too, as "Previsto" on their day, and count in the totals.
+         */
+        fun from(data: FinanceData, month: YearMonth, filter: TransactionFilter, today: LocalDate): TransactionsUiState {
+            val planned = if (month < YearMonth.from(today)) {
+                emptyList()
+            } else {
+                data.pendingFixed(month)
+                    .filter { c -> data.account(c.accountId)?.archived != true && data.card(c.cardId)?.archived != true }
+                    .map { TransactionItem.planned(data, it, it.dueIn(month)) }
+            }
             val (income, expense) = data.totals(month)
-            val visible = data.inMonth(month).filter {
+            val all = data.inMonth(month).map { TransactionItem.from(data, it) } + planned
+            val visible = all.filter {
                 when (filter) {
                     TransactionFilter.ALL -> true
                     TransactionFilter.INCOME -> it.type == TransactionType.INCOME
                     TransactionFilter.EXPENSE -> it.type == TransactionType.EXPENSE
                 }
             }
-            val days = visible.groupBy { it.date }.toSortedMap(reverseOrder()).map { (date, list) ->
-                val items = list.map { TransactionItem.from(data, it) }
+            val days = visible.groupBy { it.date }.toSortedMap(reverseOrder()).map { (date, items) ->
                 DayGroup(date, items.filter { it.type != TransactionType.TRANSFER }.sumOf { it.signedCents }, items)
             }
-            return TransactionsUiState(month, filter, income, expense, days)
+            return TransactionsUiState(
+                month,
+                filter,
+                income + planned.filter { it.type == TransactionType.INCOME }.sumOf { it.amountCents },
+                expense + planned.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amountCents },
+                days,
+            )
         }
     }
 }
@@ -75,6 +91,7 @@ fun TransactionsScreen(
     onMonthChange: (YearMonth) -> Unit,
     onFilterChange: (TransactionFilter) -> Unit,
     onTransactionClick: (Long) -> Unit,
+    onPlannedClick: (TransactionItem) -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
@@ -103,7 +120,7 @@ fun TransactionsScreen(
             }
         }
         items(state.days, key = { it.date.toEpochDay() }, contentType = { "day" }) { day ->
-            DayCard(day, onTransactionClick)
+            DayCard(day) { item -> if (item.fixedId != null) onPlannedClick(item) else onTransactionClick(item.id) }
         }
     }
 }
@@ -130,7 +147,7 @@ private fun SummaryCell(label: String, cents: Long, color: Color, modifier: Modi
 }
 
 @Composable
-private fun DayCard(day: DayGroup, onTransactionClick: (Long) -> Unit) {
+private fun DayCard(day: DayGroup, onItemClick: (TransactionItem) -> Unit) {
     val colors = FenvorTheme.colors
     Column(Modifier.padding(horizontal = ScreenMargin, vertical = 6.dp)) {
         Row(
@@ -151,7 +168,7 @@ private fun DayCard(day: DayGroup, onTransactionClick: (Long) -> Unit) {
         }
         FenvorCard(Modifier.fillMaxWidth(), cornerMark = false, contentPadding = PaddingValues(vertical = 4.dp)) {
             day.items.forEach { item ->
-                TransactionRow(item, onClick = { onTransactionClick(item.id) })
+                TransactionRow(item, onClick = { onItemClick(item) })
             }
         }
     }

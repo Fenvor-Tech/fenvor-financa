@@ -52,9 +52,11 @@ data class TransactionFormUiState(
     val cards: List<CreditCard> = emptyList(),
     /** The transaction being edited, so saving keeps what the form doesn't show (installment, origin). */
     val original: Transaction? = null,
+    /** Registering this month's occurrence of a fixed item: the new transaction belongs to it. */
+    val commitmentId: Long? = null,
 ) {
     /** Only a new income or expense can repeat; an existing occurrence is edited alone. */
-    val allowsRepeat: Boolean get() = original == null && type != TransactionType.TRANSFER
+    val allowsRepeat: Boolean get() = original == null && commitmentId == null && type != TransactionType.TRANSFER
 
     val repeats: Repeat get() = if (allowsRepeat) repeat else Repeat.NONE
 
@@ -88,6 +90,21 @@ data class TransactionFormUiState(
                 date = t.date,
                 paid = t.paid,
                 installments = t.installment?.total ?: 1,
+            )
+        }
+
+        /** Registering fixed item [commitmentId]'s occurrence expected on [date], filled in with what was registered. */
+        fun forFixed(data: FinanceData, commitmentId: Long, date: LocalDate, today: LocalDate): TransactionFormUiState {
+            val base = from(data, null, today)
+            val c = data.commitment(commitmentId) ?: return base
+            return base.copy(
+                commitmentId = c.id,
+                type = c.type,
+                amountCents = c.amountCents,
+                description = c.description,
+                categoryId = c.categoryId,
+                source = c.accountId?.let { MoneySource.OfAccount(it) } ?: c.cardId?.let { MoneySource.OfCard(it) },
+                date = date,
             )
         }
 
@@ -140,7 +157,7 @@ fun TransactionFormUiState.toSave(groupId: Long): FormSave {
         installment = original?.installment,
         notes = original?.notes,
         source = original?.source ?: TransactionSource.MANUAL,
-        commitmentId = original?.commitmentId,
+        commitmentId = original?.commitmentId ?: commitmentId,
         method = original?.method,
     )
     if (repeats == Repeat.NONE) return FormSave(null, listOf(base))

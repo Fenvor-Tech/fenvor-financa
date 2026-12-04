@@ -10,6 +10,7 @@ import fenvor.financa.core.designsystem.component.drawable
 import fenvor.financa.core.designsystem.component.label
 import fenvor.financa.core.designsystem.theme.FenvorTheme
 import fenvor.financa.core.model.CategoryIcon
+import fenvor.financa.core.model.Commitment
 import fenvor.financa.core.model.CommitmentKind
 import fenvor.financa.core.model.FinanceData
 import fenvor.financa.core.model.Transaction
@@ -58,11 +59,34 @@ data class TransactionItem(
     val tag: String? = null,
     /** "Pix", "Débito"…, when the notification said. */
     val methodLabel: String? = null,
+    /** Set on a fixed item expected on [date] that hasn't happened yet: a "Previsto" row with no transaction (id 0). */
+    val fixedId: Long? = null,
 ) {
     /** Negative for expenses, so lists can show the sign. */
     val signedCents: Long get() = if (type == TransactionType.EXPENSE) -amountCents else amountCents
 
     companion object {
+        /** Fixed item [c]'s occurrence expected on [date], not registered yet. */
+        fun planned(data: FinanceData, c: Commitment, date: LocalDate): TransactionItem {
+            val category = data.category(c.categoryId)
+            return TransactionItem(
+                id = 0,
+                description = c.description,
+                amountCents = c.amountCents,
+                type = c.type,
+                date = date,
+                categoryName = category?.name,
+                categoryIcon = category?.icon,
+                categoryColor = category?.color,
+                sourceName = data.account(c.accountId)?.name ?: data.card(c.cardId)?.nickname ?: "—",
+                paid = false,
+                installmentLabel = null,
+                fromNotification = false,
+                tag = "Todo mês",
+                fixedId = c.id,
+            )
+        }
+
         fun from(data: FinanceData, t: Transaction): TransactionItem {
             val category = data.category(t.categoryId)
             val source = data.account(t.accountId)?.name ?: data.card(t.cardId)?.nickname ?: "—"
@@ -143,7 +167,7 @@ fun TransactionRow(
             )
             if (!item.paid) {
                 Spacer(Modifier.height(4.dp))
-                Badge("Pendente", BadgeTone.Warn)
+                Badge(if (item.fixedId != null) "Previsto" else "Pendente", BadgeTone.Warn)
             }
         }
     }

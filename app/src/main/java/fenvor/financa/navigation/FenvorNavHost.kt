@@ -196,10 +196,11 @@ fun FenvorNavHost(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                             var month by rememberSaveable { mutableStateOf(YearMonth.from(today)) }
                             var filter by rememberSaveable { mutableStateOf(TransactionFilter.ALL) }
                             TransactionsScreen(
-                                state = remember(data, month, filter) { TransactionsUiState.from(data, month, filter) },
+                                state = remember(data, month, filter, today) { TransactionsUiState.from(data, month, filter, today) },
                                 onMonthChange = { month = it },
                                 onFilterChange = { filter = it },
                                 onTransactionClick = { backStack.add(TransactionFormKey(it)) },
+                                onPlannedClick = { backStack.add(AddKey(fixedId = it.fixedId, fixedDay = it.date.toEpochDay())) },
                                 contentPadding = padding,
                             )
                         }
@@ -233,6 +234,10 @@ fun FenvorNavHost(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                             // One state per tab, so switching tabs keeps what was typed.
                             var transaction by remember {
                                 val form = key.payCardId?.let { TransactionFormUiState.forInvoice(data, it, today) }
+                                    ?: key.fixedId?.let { id ->
+                                        val day = key.fixedDay?.let(LocalDate::ofEpochDay) ?: today
+                                        TransactionFormUiState.forFixed(data, id, day, today)
+                                    }
                                 mutableStateOf(form ?: TransactionFormUiState.from(data, null, today))
                             }
                             var account by remember { mutableStateOf(AccountFormUiState()) }

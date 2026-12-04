@@ -31,8 +31,17 @@ import kotlinx.serialization.Serializable
 @Serializable data class NotificationAppKey(val packageName: String) : NavKey
 
 /** The "Adicionar" screen: new transaction, account or card, one tab each, opening on [tab]. */
-/** [payCardId] opens the transaction form filled to pay that card's closed invoice. */
-@Serializable data class AddKey(val tab: AddTab = AddTab.TRANSACTION, val payCardId: Long? = null) : NavKey
+/**
+ * [payCardId] opens the transaction form filled to pay that card's closed invoice; [fixedId] filled to
+ * register that fixed item's occurrence due on epoch day [fixedDay].
+ */
+@Serializable
+data class AddKey(
+    val tab: AddTab = AddTab.TRANSACTION,
+    val payCardId: Long? = null,
+    val fixedId: Long? = null,
+    val fixedDay: Long? = null,
+) : NavKey
 
 // Editing existing items (new ones go through AddKey).
 
