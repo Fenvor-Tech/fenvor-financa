@@ -17,8 +17,7 @@ import androidx.compose.ui.unit.dp
 
 /**
  * Frame of the full-screen forms: close button and title (left out with [showTopBar] = false when
- * the "Adicionar" screen draws its own above the tabs), scrolling fields, optional fixed
- * [bottomContent] (e.g. a keypad) and the save button. Opaque, so it covers the screen beneath
+ * the "Adicionar" screen draws its own above the tabs), scrolling fields and the save button. Opaque, so it covers the screen beneath
  * during transitions.
  */
 @Composable
@@ -30,7 +29,6 @@ fun FormScaffold(
     modifier: Modifier = Modifier,
     showTopBar: Boolean = true,
     saveLabel: String = "Salvar",
-    bottomContent: @Composable ColumnScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
@@ -51,7 +49,6 @@ fun FormScaffold(
                 .padding(bottom = 16.dp),
             content = content,
         )
-        bottomContent()
         PrimaryButton(
             text = saveLabel,
             onClick = onSave,

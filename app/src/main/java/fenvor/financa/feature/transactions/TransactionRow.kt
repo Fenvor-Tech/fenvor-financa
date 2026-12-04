@@ -7,8 +7,10 @@ import fenvor.financa.core.designsystem.component.BadgeTone
 import fenvor.financa.core.designsystem.component.IconTile
 import fenvor.financa.core.designsystem.component.color
 import fenvor.financa.core.designsystem.component.drawable
+import fenvor.financa.core.designsystem.component.label
 import fenvor.financa.core.designsystem.theme.FenvorTheme
 import fenvor.financa.core.model.CategoryIcon
+import fenvor.financa.core.model.CommitmentKind
 import fenvor.financa.core.model.FinanceData
 import fenvor.financa.core.model.Transaction
 import fenvor.financa.core.model.TransactionSource
@@ -52,6 +54,10 @@ data class TransactionItem(
     val paid: Boolean,
     val installmentLabel: String?,
     val fromNotification: Boolean,
+    /** Compra, Financiamento or Consórcio, for an installment of a plan. */
+    val tag: String? = null,
+    /** "Pix", "Débito"…, when the notification said. */
+    val methodLabel: String? = null,
 ) {
     /** Negative for expenses, so lists can show the sign. */
     val signedCents: Long get() = if (type == TransactionType.EXPENSE) -amountCents else amountCents
@@ -60,7 +66,7 @@ data class TransactionItem(
         fun from(data: FinanceData, t: Transaction): TransactionItem {
             val category = data.category(t.categoryId)
             val source = data.account(t.accountId)?.name ?: data.card(t.cardId)?.nickname ?: "—"
-            val destination = data.account(t.destinationAccountId)?.name
+            val destination = data.account(t.destinationAccountId)?.name ?: data.card(t.destinationCardId)?.let { "Fatura ${it.nickname}" }
             return TransactionItem(
                 id = t.id,
                 description = t.description,
@@ -74,6 +80,8 @@ data class TransactionItem(
                 paid = t.paid,
                 installmentLabel = t.installment?.let { "${it.number}/${it.total}" },
                 fromNotification = t.source == TransactionSource.NOTIFICATION,
+                tag = data.commitment(t.commitmentId)?.kind?.takeIf { it != CommitmentKind.FIXED }?.label(),
+                methodLabel = t.method?.label(),
             )
         }
     }
@@ -112,8 +120,12 @@ fun TransactionRow(
                     )
                     Spacer(Modifier.width(4.dp))
                 }
+                if (item.tag != null) {
+                    Badge(item.tag, BadgeTone.Neutral)
+                    Spacer(Modifier.width(6.dp))
+                }
                 Text(
-                    listOfNotNull(item.categoryName, item.sourceName, item.installmentLabel).joinToString(" · "),
+                    listOfNotNull(item.categoryName, item.methodLabel, item.sourceName, item.installmentLabel).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.faint,
                     maxLines = 1,

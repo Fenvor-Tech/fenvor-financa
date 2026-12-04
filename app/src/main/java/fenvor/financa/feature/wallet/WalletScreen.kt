@@ -35,6 +35,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,7 +51,7 @@ data class WalletUiState(
         fun from(data: FinanceData, today: LocalDate): WalletUiState {
             val accounts = AccountSummary.all(data)
             return WalletUiState(
-                totalBalanceCents = accounts.filter { !it.account.hideBalance }.sumOf { it.balanceCents },
+                totalBalanceCents = accounts.filter { it.inTotal }.sumOf { it.balanceCents },
                 accounts = accounts,
                 cards = CardSummary.all(data, today),
             )
@@ -63,6 +64,7 @@ fun WalletScreen(
     state: WalletUiState,
     onAccountClick: (Long) -> Unit,
     onCardClick: (Long) -> Unit,
+    onPayCard: (Long) -> Unit,
     onAddAccount: () -> Unit,
     onAddCard: () -> Unit,
     contentPadding: PaddingValues,
@@ -127,16 +129,11 @@ fun WalletScreen(
             }
         }
         items(state.cards, key = { "card-${it.card.id}" }, contentType = { "card" }) { summary ->
-            val card = summary.card
             CardVisual(
-                nickname = card.nickname,
-                issuer = card.issuer,
-                lastFourDigits = card.lastFourDigits,
-                dueDay = card.dueDay,
-                color = card.color,
-                invoice = summary,
-                onClick = { onCardClick(card.id) },
-                modifier = Modifier.padding(horizontal = ScreenMargin, vertical = 10.dp),
+                summary,
+                onClick = { onCardClick(summary.card.id) },
+                onPay = { onPayCard(summary.card.id) },
+                Modifier.padding(horizontal = ScreenMargin, vertical = 10.dp),
             )
         }
     }
@@ -151,6 +148,7 @@ private fun AccountRow(summary: AccountSummary, onClick: () -> Unit) {
             .fillMaxWidth()
             .clickable(onClickLabel = "Editar conta", onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp)
+            .alpha(if (account.archived) 0.6f else 1f)
             .semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -162,6 +160,7 @@ private fun AccountRow(summary: AccountSummary, onClick: () -> Unit) {
                 listOfNotNull(
                     account.institution.name("Carteira"),
                     "saldo oculto".takeIf { account.hideBalance },
+                    "arquivada".takeIf { account.archived },
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.faint,

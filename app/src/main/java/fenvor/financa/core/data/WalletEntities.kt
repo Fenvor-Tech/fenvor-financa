@@ -3,6 +3,7 @@ package fenvor.financa.core.data
 import fenvor.financa.core.model.Account
 import fenvor.financa.core.model.CreditCard
 import fenvor.financa.core.model.Institution
+import androidx.room3.ColumnInfo
 import androidx.room3.Entity
 import androidx.room3.ForeignKey
 import androidx.room3.Index
@@ -42,6 +43,7 @@ data class CardEntity(
     val dueDay: Int,
     val paymentAccountId: Long?,
     val color: Long,
+    @ColumnInfo(defaultValue = "0") val archived: Boolean,
 )
 
 fun AccountEntity.toModel() = Account(id, name, institution, initialBalanceCents, hideBalance, archived)
@@ -49,7 +51,7 @@ fun AccountEntity.toModel() = Account(id, name, institution, initialBalanceCents
 fun Account.toEntity() = AccountEntity(id, name, institution, initialBalanceCents, hideBalance, archived)
 
 fun CardEntity.toModel() =
-    CreditCard(id, nickname, issuer, lastFourDigits, limitCents, closingDay, dueDay, paymentAccountId, color)
+    CreditCard(id, nickname, issuer, lastFourDigits, limitCents, closingDay, dueDay, paymentAccountId, color, archived)
 
 fun CreditCard.toEntity() =
-    CardEntity(id, nickname, issuer, lastFourDigits, limitCents, closingDay, dueDay, paymentAccountId, color)
+    CardEntity(id, nickname, issuer, lastFourDigits, limitCents, closingDay, dueDay, paymentAccountId, color, archived)

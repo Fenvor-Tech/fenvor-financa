@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
@@ -50,8 +51,13 @@ import java.time.YearMonth
 
 @Immutable
 data class AccountSummary(val account: Account, val balanceCents: Long) {
+    /** Whether its balance adds to "Saldo geral": not hidden and not archived. */
+    val inTotal: Boolean get() = !account.hideBalance && !account.archived
+
     companion object {
-        fun all(data: FinanceData): List<AccountSummary> = data.accounts.map { AccountSummary(it, data.balanceOf(it)) }
+        /** Every account, the archived ones last. */
+        fun all(data: FinanceData): List<AccountSummary> =
+            data.accounts.sortedBy { it.archived }.map { AccountSummary(it, data.balanceOf(it)) }
     }
 }
 
@@ -61,17 +67,43 @@ data class CardSummary(
     val invoiceMonth: YearMonth,
     val invoiceCents: Long,
     val dueDate: LocalDate,
+    /** Limit taken: everything still owed, future installments included. */
+    val usedCents: Long = invoiceCents,
+    /** The last closed invoice, and what is still owed on it (0 once paid). */
+    val closedMonth: YearMonth = invoiceMonth.minusMonths(1),
+    val closedDueCents: Long = 0,
 ) {
-    val availableCents: Long get() = (card.limitCents - invoiceCents).coerceAtLeast(0)
-    val usedFraction: Float get() = if (card.limitCents <= 0) 0f else invoiceCents.toFloat() / card.limitCents
+    val availableCents: Long get() = (card.limitCents - usedCents).coerceAtLeast(0)
+    val usedFraction: Float get() = if (card.limitCents <= 0) 0f else usedCents.toFloat() / card.limitCents
 
     companion object {
-        /** Each card with the invoice that is open on [today]. */
-        fun all(data: FinanceData, today: LocalDate): List<CardSummary> = data.cards.map { card ->
+        /** Each card (the archived ones last) with the invoice that is open on [today] and the last closed one. */
+        fun all(data: FinanceData, today: LocalDate): List<CardSummary> = data.cards.sortedBy { it.archived }.map { card ->
             val invoiceMonth = card.invoiceMonthFor(today)
-            CardSummary(card, invoiceMonth, data.invoiceTotal(card, invoiceMonth), card.dueDateOf(invoiceMonth))
+            val closed = card.invoicePaidOn(today)
+            CardSummary(
+                card = card,
+                invoiceMonth = invoiceMonth,
+                invoiceCents = data.invoiceTotal(card, invoiceMonth),
+                dueDate = card.dueDateOf(invoiceMonth),
+                usedCents = data.cardUsed(card, today),
+                closedMonth = closed,
+                closedDueCents = data.invoiceDue(card, closed),
+            )
         }
     }
+}
+
+/** A saved card with its open invoice, as listed in Início and Carteira; [onPay] pays the closed one. */
+@Composable
+fun CardVisual(summary: CardSummary, onClick: () -> Unit, onPay: () -> Unit, modifier: Modifier = Modifier) {
+    val card = summary.card
+    val nickname = if (card.archived) "${card.nickname} (arquivado)" else card.nickname
+    CardVisual(
+        nickname, card.issuer, card.lastFourDigits, card.dueDay, card.color,
+        if (card.archived) modifier.alpha(0.6f) else modifier,
+        invoice = summary, onClick = onClick, onPay = onPay,
+    )
 }
 
 /**
@@ -90,6 +122,7 @@ fun CardVisual(
     modifier: Modifier = Modifier,
     invoice: CardSummary? = null,
     onClick: (() -> Unit)? = null,
+    onPay: () -> Unit = {},
 ) {
     val tint = Color(color)
     val shape = MaterialTheme.shapes.large
@@ -158,15 +191,18 @@ fun CardVisual(
                 }
             } else {
                 Spacer(Modifier.height(14.dp))
-                CardInvoice(invoice, digits, onCard, soft)
+                CardInvoice(invoice, digits, onCard, soft, onPay)
             }
         }
     }
 }
 
-/** Bottom of a saved card: open invoice, available limit, limit used, digits and dates. */
+/**
+ * Bottom of a saved card: open invoice, available limit, limit used, digits and dates, and the
+ * closed invoice still to pay with its "Pagar" button.
+ */
 @Composable
-private fun CardInvoice(summary: CardSummary, digits: String, onCard: Color, soft: Color) {
+private fun CardInvoice(summary: CardSummary, digits: String, onCard: Color, soft: Color, onPay: () -> Unit) {
     Row(verticalAlignment = Alignment.Bottom) {
         Column(Modifier.weight(1f)) {
             Text("Fatura de ${Dates.monthShort(summary.invoiceMonth).lowercase()}", style = MaterialTheme.typography.bodySmall, color = soft)
@@ -202,6 +238,28 @@ private fun CardInvoice(summary: CardSummary, digits: String, onCard: Color, sof
             style = MaterialTheme.typography.labelMedium,
             color = soft,
         )
+    }
+    if (summary.closedDueCents > 0) {
+        Spacer(Modifier.height(12.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.small)
+                .background(Color.Black.copy(alpha = 0.18f))
+                .clickable(onClickLabel = "Pagar fatura", onClick = onPay)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Fatura de ${Dates.monthShort(summary.closedMonth).lowercase()} · vence ${Dates.dayMonth(summary.card.dueDateOf(summary.closedMonth))}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = soft,
+                )
+                AmountText(summary.closedDueCents, style = MaterialTheme.typography.titleSmall, color = onCard)
+            }
+            Text("Pagar", style = MaterialTheme.typography.labelLarge, color = onCard)
+        }
     }
 }
 

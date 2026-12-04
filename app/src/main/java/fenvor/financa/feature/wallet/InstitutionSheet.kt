@@ -6,9 +6,9 @@ import fenvor.financa.core.designsystem.component.SearchInput
 import fenvor.financa.core.designsystem.component.SheetEmpty
 import fenvor.financa.core.designsystem.component.SheetRow
 import fenvor.financa.core.designsystem.component.SheetSection
-import fenvor.financa.core.designsystem.component.label
 import fenvor.financa.core.designsystem.component.name
 import fenvor.financa.core.model.Institution
+import fenvor.financa.core.notification.searchKey
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,7 +22,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import java.text.Normalizer
 
 /**
  * Picks the bank behind an account or card: the generic option (shown as [genericLabel] with
@@ -38,7 +37,7 @@ fun InstitutionSheet(
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val groups = remember(query) {
-        val q = query.searchKey()
+        val q = query.trim().searchKey()
         Institution.entries
             .filter { q.isEmpty() || it.name(genericLabel).searchKey().contains(q) }
             .partition { it == Institution.GENERIC }
@@ -66,7 +65,3 @@ fun InstitutionSheet(
         }
     }
 }
-
-/** Lowercase without accents, so "itau" finds "Itaú". */
-private fun String.searchKey(): String =
-    Normalizer.normalize(trim().lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")

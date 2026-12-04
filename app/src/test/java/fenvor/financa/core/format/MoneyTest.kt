@@ -22,17 +22,6 @@ class MoneyTest {
     }
 
     @Test
-    fun `keypad pushes digits in from the right and caps the length`() {
-        var cents = 0L
-        for (d in listOf(4, 1, 2, 3, 7)) cents = Money.appendDigit(cents, d)
-        assertEquals(41237, cents)
-        assertEquals(4123, Money.dropDigit(cents))
-
-        val max = 99_999_999_999L
-        assertEquals(max, Money.appendDigit(max, 9))
-    }
-
-    @Test
     fun `parses only the digits of typed text`() {
         assertEquals(123456, Money.centsFromDigits("R$ 1.234,56"))
         assertEquals(1234567, Money.centsFromDigits("R$ 1.234,567"))

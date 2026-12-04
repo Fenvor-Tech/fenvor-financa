@@ -2,7 +2,10 @@ package fenvor.financa.core.data
 
 import fenvor.financa.core.model.Category
 import fenvor.financa.core.model.CategoryIcon
+import fenvor.financa.core.model.Commitment
+import fenvor.financa.core.model.CommitmentKind
 import fenvor.financa.core.model.Installment
+import fenvor.financa.core.model.PaymentMethod
 import fenvor.financa.core.model.Transaction
 import fenvor.financa.core.model.TransactionSource
 import fenvor.financa.core.model.TransactionType
@@ -34,8 +37,13 @@ data class CategoryEntity(
         ForeignKey(entity = AccountEntity::class, parentColumns = ["id"], childColumns = ["accountId"], onDelete = ForeignKey.CASCADE),
         ForeignKey(entity = CardEntity::class, parentColumns = ["id"], childColumns = ["cardId"], onDelete = ForeignKey.CASCADE),
         ForeignKey(entity = AccountEntity::class, parentColumns = ["id"], childColumns = ["destinationAccountId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = CommitmentEntity::class, parentColumns = ["id"], childColumns = ["commitmentId"], onDelete = ForeignKey.SET_NULL),
+        ForeignKey(entity = CardEntity::class, parentColumns = ["id"], childColumns = ["destinationCardId"], onDelete = ForeignKey.CASCADE),
     ],
-    indices = [Index("categoryId"), Index("accountId"), Index("cardId"), Index("destinationAccountId"), Index("date")],
+    indices = [
+        Index("categoryId"), Index("accountId"), Index("cardId"), Index("destinationAccountId"), Index("date"), Index("commitmentId"),
+        Index("destinationCardId"),
+    ],
 )
 data class TransactionEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -54,6 +62,39 @@ data class TransactionEntity(
     val installmentGroup: Long?,
     val notes: String?,
     val source: TransactionSource,
+    val commitmentId: Long?,
+    val destinationCardId: Long?,
+    val method: PaymentMethod?,
+)
+
+/**
+ * Row of a [Commitment]. Deleting its account or card deletes it too; deleting it leaves its
+ * transactions without one.
+ */
+@Entity(
+    tableName = "commitments",
+    foreignKeys = [
+        ForeignKey(entity = CategoryEntity::class, parentColumns = ["id"], childColumns = ["categoryId"], onDelete = ForeignKey.SET_NULL),
+        ForeignKey(entity = AccountEntity::class, parentColumns = ["id"], childColumns = ["accountId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = CardEntity::class, parentColumns = ["id"], childColumns = ["cardId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("categoryId"), Index("accountId"), Index("cardId")],
+)
+data class CommitmentEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val kind: CommitmentKind,
+    val type: TransactionType,
+    val description: String,
+    val keyword: String,
+    val amountCents: Long,
+    val dayOfMonth: Int,
+    val categoryId: Long?,
+    val accountId: Long?,
+    val cardId: Long?,
+    val startMonth: YearMonth,
+    val totalInstallments: Int?,
+    val paidBefore: Int,
+    val anticipated: Int,
 )
 
 /** Dates as day numbers and months as "2026-12", so both sort correctly as stored. */
@@ -90,6 +131,9 @@ fun TransactionEntity.toModel() = Transaction(
     },
     notes = notes,
     source = source,
+    commitmentId = commitmentId,
+    destinationCardId = destinationCardId,
+    method = method,
 )
 
 fun Transaction.toEntity() = TransactionEntity(
@@ -109,4 +153,17 @@ fun Transaction.toEntity() = TransactionEntity(
     installmentGroup = installment?.groupId,
     notes = notes,
     source = source,
+    commitmentId = commitmentId,
+    destinationCardId = destinationCardId,
+    method = method,
+)
+
+fun CommitmentEntity.toModel() = Commitment(
+    id, kind, type, description, keyword, amountCents, dayOfMonth, categoryId, accountId, cardId, startMonth,
+    totalInstallments, paidBefore, anticipated,
+)
+
+fun Commitment.toEntity() = CommitmentEntity(
+    id, kind, type, description, keyword, amountCents, dayOfMonth, categoryId, accountId, cardId, startMonth,
+    totalInstallments, paidBefore, anticipated,
 )

@@ -2,6 +2,7 @@ package fenvor.financa.core.data
 
 import fenvor.financa.core.model.Account
 import fenvor.financa.core.model.Category
+import fenvor.financa.core.model.Commitment
 import fenvor.financa.core.model.CreditCard
 import fenvor.financa.core.model.FinanceData
 import fenvor.financa.core.model.Transaction
@@ -15,12 +16,14 @@ class FinanceRepository(private val wallet: WalletDao, private val ledger: Ledge
         wallet.cards(),
         ledger.categories(),
         ledger.transactions(),
-    ) { accounts, cards, categories, transactions ->
+        ledger.commitments(),
+    ) { accounts, cards, categories, transactions, commitments ->
         FinanceData(
             accounts = accounts.map { it.toModel() },
             cards = cards.map { it.toModel() },
             categories = categories.map { it.toModel() },
             transactions = transactions.map { it.toModel() },
+            commitments = commitments.map { it.toModel() },
         )
     }
 
@@ -40,7 +43,24 @@ class FinanceRepository(private val wallet: WalletDao, private val ledger: Ledge
     suspend fun saveTransactions(transactions: List<Transaction>) =
         ledger.upsertTransactions(transactions.map { it.toEntity() })
 
+    /** Saves a new (id 0) or edited transaction and returns its id. */
+    suspend fun saveTransaction(transaction: Transaction): Long =
+        ledger.upsertTransaction(transaction.toEntity()).let { if (transaction.id == 0L) it else transaction.id }
+
     suspend fun deleteTransaction(id: Long) = ledger.deleteTransaction(id)
+
+    suspend fun deleteAccount(id: Long) = wallet.deleteAccount(id)
+
+    suspend fun deleteCard(id: Long) = wallet.deleteCard(id)
+
+    suspend fun deleteCategory(id: Long) = ledger.deleteCategory(id)
+
+    /** Saves a new commitment with its first transactions (a plan's installments, or this month's fixed one). */
+    suspend fun saveCommitment(commitment: Commitment, transactions: List<Transaction>): Long =
+        ledger.insertCommitment(commitment.toEntity(), transactions.map { it.toEntity() })
+
+    /** Ends a commitment: it and the transactions [unpaidIds] still to come go; the past ones stay. */
+    suspend fun deleteCommitment(id: Long, unpaidIds: List<Long>) = ledger.deleteCommitment(id, unpaidIds)
 
     suspend fun deleteAllFinanceData() = ledger.deleteAllFinanceData()
 }

@@ -18,6 +18,7 @@ import fenvor.financa.core.designsystem.component.drawable
 import fenvor.financa.core.designsystem.theme.FenvorTheme
 import fenvor.financa.core.format.Dates
 import fenvor.financa.core.model.Category
+import fenvor.financa.core.model.CategoryIcon
 import fenvor.financa.core.model.FinanceData
 import fenvor.financa.core.model.TransactionType
 import androidx.compose.foundation.background
@@ -56,14 +57,17 @@ import java.time.YearMonth
 @Immutable
 data class CategorySpending(val category: Category, val cents: Long, val fraction: Float) {
     companion object {
-        /** Expenses of [month] per category, biggest first. */
+        /** Stands for the expenses with no category, so they still count in the chart and the total. */
+        val Uncategorized = Category(0, "Sem categoria", CategoryIcon.OTHER, 0xFF8A94A6, TransactionType.EXPENSE)
+
+        /** Expenses of [month] per category (the uncategorized ones together), biggest first. */
         fun of(data: FinanceData, month: YearMonth): List<CategorySpending> {
             val expenses = data.inMonth(month).filter { it.type == TransactionType.EXPENSE }
             val total = expenses.sumOf { it.amountCents }
             if (total == 0L) return emptyList()
             return expenses.groupBy { it.categoryId }
-                .mapNotNull { (id, list) ->
-                    val category = data.category(id) ?: return@mapNotNull null
+                .map { (id, list) ->
+                    val category = data.category(id) ?: Uncategorized
                     val cents = list.sumOf { it.amountCents }
                     CategorySpending(category, cents, cents.toFloat() / total)
                 }

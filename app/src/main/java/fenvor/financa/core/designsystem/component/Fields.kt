@@ -56,7 +56,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 
@@ -416,55 +415,6 @@ fun SwitchRow(
     }
 }
 
-/** "−  03  +" with small bordered buttons (web: `Stepper`). */
-@Composable
-fun Stepper(
-    value: Int,
-    onValueChange: (Int) -> Unit,
-    range: IntRange,
-    modifier: Modifier = Modifier,
-    format: (Int) -> String = { it.toString().padStart(2, '0') },
-    valueLabel: String = "",
-) {
-    val colors = FenvorTheme.colors
-    val haptic = LocalHapticFeedback.current
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        StepButton("−", "Diminuir $valueLabel", enabled = value > range.first) {
-            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-            onValueChange(value - 1)
-        }
-        Text(
-            format(value),
-            style = MaterialTheme.typography.titleMedium,
-            color = colors.text,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.width(52.dp),
-        )
-        StepButton("+", "Aumentar $valueLabel", enabled = value < range.last) {
-            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-            onValueChange(value + 1)
-        }
-    }
-}
-
-@Composable
-private fun StepButton(symbol: String, description: String, enabled: Boolean, onClick: () -> Unit) {
-    val colors = FenvorTheme.colors
-    val shape = RoundedCornerShape(10.dp)
-    Box(
-        Modifier
-            .size(40.dp)
-            .clip(shape)
-            .background(colors.surface)
-            .border(1.dp, colors.border, shape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = description },
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(symbol, style = MaterialTheme.typography.titleLarge, color = if (enabled) colors.slate else colors.faint2)
-    }
-}
-
 /** Round color swatches that wrap; the selected one gets an accent ring. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -504,5 +454,4 @@ private fun FieldsPreview() = PreviewSurface {
     CurrencyInput(123456, {}, "Saldo atual")
     SwitchRow("Somar no saldo geral", true, {}, description = "Inclui esta conta no total.")
     Row { ChoiceChip("Mercado", true, {}); Spacer(Modifier.width(8.dp)); ChoiceChip("Lazer", false, {}) }
-    Stepper(3, {}, 1..31)
 }

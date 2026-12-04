@@ -13,6 +13,9 @@ import androidx.room3.RoomDatabase
  * each version is exported to app/schemas.
  *
  * v2: categories, transactions and the notification-reading settings.
+ * v3: commitments (fixed monthly items and installment plans), linked from transactions.
+ * v4: transfers to a card (invoice payments) and archived cards.
+ * v5: how a transaction was paid (Pix, TED, débito…).
  */
 @Database(
     entities = [
@@ -20,13 +23,14 @@ import androidx.room3.RoomDatabase
         CardEntity::class,
         CategoryEntity::class,
         TransactionEntity::class,
+        CommitmentEntity::class,
         NotificationAppEntity::class,
         NotificationChannelEntity::class,
         NotificationRuleEntity::class,
     ],
-    version = 2,
+    version = 5,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5)],
 )
 @ColumnTypeConverters(LedgerConverters::class)
 abstract class FenvorDatabase : RoomDatabase() {
