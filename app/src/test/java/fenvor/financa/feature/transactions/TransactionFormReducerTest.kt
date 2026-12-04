@@ -2,6 +2,7 @@ package fenvor.financa.feature.transactions
 
 import fenvor.financa.core.model.Category
 import fenvor.financa.core.model.CategoryIcon
+import fenvor.financa.core.model.CommitmentKind
 import fenvor.financa.core.model.TransactionType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,49 +22,59 @@ class TransactionFormReducerTest {
     @Test
     fun `an expense with amount, category and source can be saved`() {
         val state = base.apply(
-            TransactionFormAction.Digit(5),
+            TransactionFormAction.SetAmount(5),
             TransactionFormAction.SelectCategory(food.id),
             TransactionFormAction.SelectSource(MoneySource.OfAccount(1)),
         )
         assertTrue(state.canSave)
+        // The category is optional, and tapping it again clears it.
+        assertTrue(state.reduce(TransactionFormAction.SelectCategory(null)).canSave)
     }
 
     @Test
-    fun `switching to income drops the expense category and the card`() {
+    fun `switching to income drops the expense category, the card and the installments`() {
         val state = base
             .apply(
                 TransactionFormAction.SelectCategory(food.id),
                 TransactionFormAction.SelectSource(MoneySource.OfCard(7)),
-                TransactionFormAction.SetInstallments(6),
+                TransactionFormAction.SetRepeat(Repeat.INSTALLMENTS),
             )
             .reduce(TransactionFormAction.SetType(TransactionType.INCOME))
         assertNull(state.categoryId)
         assertNull(state.source)
-        assertEquals(1, state.installments)
+        assertEquals(Repeat.MONTHLY, state.repeats)
     }
 
     @Test
-    fun `installments survive only on card expenses`() {
-        val onCard = base.apply(TransactionFormAction.SelectSource(MoneySource.OfCard(7)), TransactionFormAction.SetInstallments(10))
-        assertTrue(onCard.allowsInstallments)
-        assertEquals(10, onCard.installments)
-        assertEquals(1, onCard.reduce(TransactionFormAction.SelectSource(MoneySource.OfAccount(1))).installments)
-        assertEquals(MAX_INSTALLMENTS, onCard.reduce(TransactionFormAction.SetInstallments(500)).installments)
+    fun `installments need at least two and one still to pay`() {
+        val plan = base.apply(
+            TransactionFormAction.SetAmount(9),
+            TransactionFormAction.SelectCategory(food.id),
+            TransactionFormAction.SelectSource(MoneySource.OfAccount(1)),
+            TransactionFormAction.SetRepeat(Repeat.INSTALLMENTS),
+            TransactionFormAction.SetPlanKind(CommitmentKind.FINANCING),
+        )
+        assertEquals(2, plan.installments)
+        assertTrue(plan.canSave)
+        assertFalse(plan.apply(TransactionFormAction.SetPaidBefore(1), TransactionFormAction.SetAnticipated(1)).canSave)
+        assertEquals(MAX_INSTALLMENTS, plan.reduce(TransactionFormAction.SetInstallments(5_000)).installments)
+        // A transfer never repeats.
+        assertEquals(Repeat.NONE, plan.reduce(TransactionFormAction.SetType(TransactionType.TRANSFER)).repeats)
     }
 
     @Test
     fun `a transfer needs a different destination account`() {
         val transfer = base.apply(
             TransactionFormAction.SetType(TransactionType.TRANSFER),
-            TransactionFormAction.Digit(1),
+            TransactionFormAction.SetAmount(1),
             TransactionFormAction.SelectSource(MoneySource.OfAccount(1)),
         )
         assertFalse(transfer.canSave)
-        assertTrue(transfer.reduce(TransactionFormAction.SelectDestination(2)).canSave)
+        assertTrue(transfer.reduce(TransactionFormAction.SelectDestination(MoneySource.OfAccount(2))).canSave)
         // Picking the destination account as the source clears the destination.
         val same = transfer
-            .reduce(TransactionFormAction.SelectDestination(2))
+            .reduce(TransactionFormAction.SelectDestination(MoneySource.OfAccount(2)))
             .reduce(TransactionFormAction.SelectSource(MoneySource.OfAccount(2)))
-        assertNull(same.destinationAccountId)
+        assertNull(same.destination)
     }
 }

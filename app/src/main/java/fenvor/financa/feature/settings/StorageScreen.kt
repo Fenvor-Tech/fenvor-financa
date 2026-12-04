@@ -1,5 +1,6 @@
 package fenvor.financa.feature.settings
 
+import fenvor.financa.core.designsystem.component.DeleteButton
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,22 +12,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import fenvor.financa.R
@@ -42,7 +34,7 @@ data class StorageSummary(
     val cards: Int,
     val categories: Int,
     val transactions: Int,
-    /** Everything in the app's private folder: database, preferences and cache. */
+    /** The app's private folder without its caches: database and preferences. */
     val bytes: Long,
 )
 
@@ -56,7 +48,6 @@ fun StorageScreen(
 ) {
     val colors = FenvorTheme.colors
     val context = LocalContext.current
-    var confirmDelete by rememberSaveable { mutableStateOf(false) }
     Column(modifier.fillMaxSize()) {
         TopBar("Armazenamento local", navigationIcon = R.drawable.ic_arrow_back, navigationLabel = "Voltar", onNavigationClick = onBack)
         LazyColumn(Modifier.navigationBarsPadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -91,37 +82,18 @@ fun StorageScreen(
             }
             item {
                 Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.Center) {
-                    TextButton(onClick = { confirmDelete = true }) {
-                        Icon(painterResource(R.drawable.ic_delete), contentDescription = null, tint = colors.danger, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Excluir todos os dados", style = MaterialTheme.typography.labelLarge, color = colors.danger)
-                    }
+                    DeleteButton(
+                        label = "Excluir todos os dados",
+                        confirmTitle = "Excluir todos os dados?",
+                        confirmText = "Contas, cartões, categorias, lançamentos, fixos e parcelas serão apagados deste aparelho. " +
+                            "O tema e a leitura de notificações continuam, mas os aplicativos lidos perdem a conta e o cartão ligados. " +
+                            "Não existe backup, então não dá para desfazer.",
+                        onDelete = onDeleteAllData,
+                        confirmLabel = "Excluir tudo",
+                    )
                 }
             }
         }
-    }
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Excluir todos os dados?") },
-            text = {
-                Text(
-                    "Contas, cartões, categorias e lançamentos serão apagados deste aparelho. " +
-                        "O tema e a leitura de notificações continuam, mas os aplicativos lidos perdem a conta e o cartão ligados. " +
-                        "Não existe backup, então não dá para desfazer.",
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDelete = false
-                    onDeleteAllData()
-                }) { Text("Excluir tudo", color = colors.danger) }
-            },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancelar", color = colors.dim) } },
-            containerColor = colors.bg2,
-            titleContentColor = colors.text,
-            textContentColor = colors.dim,
-        )
     }
 }
 

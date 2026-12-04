@@ -2,6 +2,7 @@ package fenvor.financa.core.notification
 
 import fenvor.financa.core.model.CreditCard
 import fenvor.financa.core.model.Institution
+import fenvor.financa.core.model.PaymentMethod
 import fenvor.financa.core.model.TransactionSource
 import fenvor.financa.core.model.TransactionType
 import org.junit.Assert.assertEquals
@@ -95,5 +96,61 @@ class NotificationParserTest {
         assertNull(income.toTransaction(day, accountId = null, cardId = 7, cards = listOf(nubankCard), fallbackDescription = "Nubank"))
         val purchase = parse("Compra aprovada", "Compra de R$ 5,00 em LOJA")!!
         assertNull(purchase.toTransaction(day, accountId = null, cardId = null, cards = emptyList(), fallbackDescription = "Nubank"))
+    }
+
+    @Test
+    fun `invoice payment is a transfer from the account to the card`() {
+        val p = NotificationParser.parse("Nubank", "Pagamento da fatura de R$ 1.500,00 realizado com sucesso.", rules)!!
+        assertTrue(p.paysInvoice)
+        val t = p.toTransaction(day, accountId = 1, cardId = 7, cards = listOf(nubankCard, otherCard), fallbackDescription = "Nubank")!!
+        assertEquals(TransactionType.TRANSFER, t.type)
+        assertEquals(1L, t.accountId)
+        assertEquals(7L, t.destinationCardId)
+        assertEquals(YearMonth.of(2026, 12), t.invoiceMonth) // closes on the 1st: paid on Dec 3, it's December's
+        // A purchase is not a payment.
+        assertTrue(!NotificationParser.parse("Nubank", "Compra de R$ 30,00 aprovada em PADARIA", rules)!!.paysInvoice)
+    }
+
+    @Test
+    fun `tells pix, TED, debit, credit, saque and boleto apart`() {
+        assertEquals(PaymentMethod.PIX, parse("Pix enviado", "Você enviou um Pix de R$ 30,00 para Maria")!!.method)
+        assertEquals(PaymentMethod.PIX, parse("Pix recebido", "Você recebeu um Pix de R$ 30,00 de Maria")!!.method)
+        assertEquals(PaymentMethod.TRANSFER, parse("TED enviada", "Transferência de R$ 500,00 enviada para Joao")!!.method)
+        assertEquals(PaymentMethod.DEBIT, parse("Compra no débito", "Compra de R$ 7 em BANCA")!!.method)
+        assertEquals(PaymentMethod.CREDIT, parse("Compra no crédito", "Compra de R$ 25,90 em MERCADO")!!.method)
+        assertEquals(PaymentMethod.WITHDRAWAL, parse("Saque", "Saque de R$ 100,00 realizado")!!.method)
+        assertEquals(PaymentMethod.BOLETO, parse("Pagamento", "Pagamento de boleto de R$ 80,00 realizado")!!.method)
+        // "Crédito" on an income is "crédito em conta", not the card.
+        assertNull(parse("Depósito", "Crédito em conta de R$ 50,00 recebido")!!.method)
+    }
+
+    @Test
+    fun `a debit purchase stays in the account even with the card's final digits`() {
+        val debit = parse("Compra no débito", "Compra no débito de R$ 12,00 em PADARIA com o cartão final 4821")!!
+        val t = debit.toTransaction(day, accountId = 1, cardId = 7, cards = listOf(nubankCard), fallbackDescription = "Nubank")!!
+        assertEquals(1L, t.accountId)
+        assertNull(t.cardId)
+        assertEquals(PaymentMethod.DEBIT, t.method)
+        // The same text in credit goes to the card.
+        val credit = parse("Compra no crédito", "Compra no crédito de R$ 12,00 em PADARIA com o cartão final 4821")!!
+        assertEquals(7L, credit.toTransaction(day, 1, 7, listOf(nubankCard), "Nubank")!!.cardId)
+    }
+
+    @Test
+    fun `a pix out of one account and into another is one transfer`() {
+        val sent = parse("Pix enviado", "Você enviou um Pix de R$ 200,00 para Bruno")!!.toTransaction(day, 1, null, emptyList(), "Nubank")!!.copy(id = 41)
+        val received = parse("Pix recebido", "Você recebeu um Pix de R$ 200,00 de Bruno")!!.toTransaction(day, 2, null, emptyList(), "Inter")!!
+        val transfer = ownTransfer(sent, received)!!
+        assertEquals(TransactionType.TRANSFER, transfer.type)
+        assertEquals(41L, transfer.id) // replaces the half already saved
+        assertEquals(1L, transfer.accountId)
+        assertEquals(2L, transfer.destinationAccountId)
+        // Either order works.
+        assertEquals(2L, ownTransfer(received.copy(id = 42), sent.copy(id = 0))!!.destinationAccountId)
+        // Different amount, same account, or a card purchase: not a move.
+        assertNull(ownTransfer(sent, received.copy(amountCents = 19_999)))
+        assertNull(ownTransfer(sent, received.copy(accountId = 1)))
+        assertNull(ownTransfer(sent, received.copy(method = PaymentMethod.CREDIT)))
+        assertTrue(isMoveHalf(sent))
     }
 }

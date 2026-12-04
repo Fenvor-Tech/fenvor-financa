@@ -1,5 +1,8 @@
 package fenvor.financa.feature.wallet
 
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import fenvor.financa.core.designsystem.component.DeleteButton
 import fenvor.financa.core.designsystem.component.CurrencyInput
 import fenvor.financa.core.designsystem.component.Field
 import fenvor.financa.core.designsystem.component.FormScaffold
@@ -33,6 +36,7 @@ data class AccountFormUiState(
     val balanceCents: Long = 0,
     val negative: Boolean = false,
     val hideBalance: Boolean = false,
+    val archived: Boolean = false,
 ) {
     val canSave: Boolean get() = name.isNotBlank()
     val initialBalanceCents: Long get() = if (negative) -balanceCents else balanceCents
@@ -44,6 +48,7 @@ data class AccountFormUiState(
         institution = institution ?: Institution.GENERIC,
         initialBalanceCents = initialBalanceCents,
         hideBalance = hideBalance,
+        archived = archived,
     )
 
     companion object {
@@ -57,6 +62,7 @@ data class AccountFormUiState(
                 balanceCents = kotlin.math.abs(a.initialBalanceCents),
                 negative = a.initialBalanceCents < 0,
                 hideBalance = a.hideBalance,
+                archived = a.archived,
             )
         }
     }
@@ -68,6 +74,7 @@ sealed interface AccountFormAction {
     data class SetBalance(val cents: Long) : AccountFormAction
     data class SetNegative(val negative: Boolean) : AccountFormAction
     data class SetHideBalance(val hide: Boolean) : AccountFormAction
+    data class SetArchived(val archived: Boolean) : AccountFormAction
 }
 
 private const val MAX_NAME = 40
@@ -78,6 +85,7 @@ fun AccountFormUiState.reduce(action: AccountFormAction): AccountFormUiState = w
     is AccountFormAction.SetBalance -> copy(balanceCents = action.cents)
     is AccountFormAction.SetNegative -> copy(negative = action.negative)
     is AccountFormAction.SetHideBalance -> copy(hideBalance = action.hide)
+    is AccountFormAction.SetArchived -> copy(archived = action.archived)
 }
 
 @Composable
@@ -88,6 +96,9 @@ fun AccountFormScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     showTopBar: Boolean = true,
+    /** Editing only: deletes the account and its [linkedTransactions] transactions. */
+    onDelete: (() -> Unit)? = null,
+    linkedTransactions: Int = 0,
 ) {
     var pickingIcon by rememberSaveable { mutableStateOf(false) }
     val creating = state.editingId == null
@@ -122,6 +133,24 @@ fun AccountFormScreen(
             onCheckedChange = { onAction(AccountFormAction.SetHideBalance(it)) },
             info = "O saldo desta conta aparece como •••• e não entra no Saldo geral. Bom para reservas.",
         )
+        if (!creating) {
+            SwitchRow(
+                title = "Arquivar conta",
+                description = "Some do Saldo geral, da Home e das escolhas. Os lançamentos continuam no histórico.",
+                checked = state.archived,
+                onCheckedChange = { onAction(AccountFormAction.SetArchived(it)) },
+            )
+        }
+        if (onDelete != null) {
+            DeleteButton(
+                label = "Excluir conta",
+                confirmTitle = "Excluir ${state.name.trim()}?",
+                confirmText = "$linkedTransactions lançamentos (incluindo transferências de e para ela) serão apagados junto, " +
+                    "e os fixos e parcelas dela também, o que muda o saldo das outras contas. Para só esconder, use \"Arquivar\". Não dá para desfazer.",
+                onDelete = onDelete,
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp),
+            )
+        }
     }
     if (pickingIcon) {
         InstitutionSheet(

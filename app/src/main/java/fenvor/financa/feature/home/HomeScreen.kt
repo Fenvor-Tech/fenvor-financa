@@ -69,6 +69,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -77,6 +78,8 @@ data class HomeUiState(
     val greeting: String,
     val month: YearMonth,
     val totalBalanceCents: Long,
+    /** Balance expected at the end of [month]. */
+    val forecastCents: Long,
     val monthExpenseCents: Long,
     val accounts: List<AccountSummary>,
     val cards: List<CardSummary>,
@@ -86,7 +89,7 @@ data class HomeUiState(
     companion object {
         fun from(data: FinanceData, today: LocalDate, hour: Int): HomeUiState {
             val month = YearMonth.from(today)
-            val accounts = AccountSummary.all(data)
+            val accounts = AccountSummary.all(data).filter { !it.account.archived }
             return HomeUiState(
                 greeting = when (hour) {
                     in 5..11 -> "Bom dia"
@@ -94,12 +97,15 @@ data class HomeUiState(
                     else -> "Boa noite"
                 },
                 month = month,
-                totalBalanceCents = accounts.filter { !it.account.hideBalance }.sumOf { it.balanceCents },
+                totalBalanceCents = accounts.filter { it.inTotal }.sumOf { it.balanceCents },
+                forecastCents = data.forecastEndOfMonth(today),
                 monthExpenseCents = data.totals(month).second,
                 accounts = accounts,
-                cards = CardSummary.all(data, today),
+                cards = CardSummary.all(data, today).filter { !it.card.archived },
                 spending = CategorySpending.of(data, month),
-                recent = data.transactions.sortedByDescending { it.date }.take(5).map { TransactionItem.from(data, it) },
+                // Future installments and bills are not "recent": they show up in their own month.
+                recent = data.transactions.filter { !it.date.isAfter(today) }.sortedByDescending { it.date }.take(5)
+                    .map { TransactionItem.from(data, it) },
             )
         }
     }
@@ -116,7 +122,9 @@ fun HomeScreen(
     onAddAccount: () -> Unit,
     onAddCard: () -> Unit,
     onCardClick: (cardId: Long) -> Unit,
+    onPayCard: (cardId: Long) -> Unit,
     onOpenCategories: () -> Unit,
+    onOpenCommitments: () -> Unit,
     onOpenReports: () -> Unit,
     onSeeAllTransactions: () -> Unit,
     onTransactionClick: (Long) -> Unit,
@@ -129,8 +137,18 @@ fun HomeScreen(
     ) {
         item(key = "top") { TopRow(state.greeting, darkTheme, onToggleTheme, onOpenSettings) }
         item(key = "accounts") { BalanceAndAccountsCard(state, onToggleHideValues, onAddAccount, onOpenWallet) }
-        item(key = "cards") { CardsCard(state.cards, onAddCard, onCardClick) }
-        item(key = "categories") { CategoriesShortcut(onOpenCategories) }
+        item(key = "cards") { CardsCard(state.cards, onAddCard, onCardClick, onPayCard) }
+        item(key = "commitments") {
+            Shortcut(
+                R.drawable.ic_calendar_today,
+                "Fixos e parcelas",
+                "Salário, serviços mensais, parcelamentos e financiamentos.",
+                onOpenCommitments,
+            )
+        }
+        item(key = "categories") {
+            Shortcut(R.drawable.ic_category, "Personalizar categorias", "Toque aqui para criar e editar suas categorias.", onOpenCategories)
+        }
         if (state.spending.isNotEmpty()) {
             item(key = "spending-title") {
                 SectionTitle("Gastos de ${Dates.monthYearTitle(state.month).substringBefore(' ').lowercase()}", icon = R.drawable.ic_category, actionLabel = "Relatórios", onAction = onOpenReports)
@@ -195,7 +213,7 @@ private val HomeCardModifier = Modifier
     .fillMaxWidth()
     .padding(horizontal = ScreenMargin, vertical = 8.dp)
 
-/** "Saldo geral" with the hide-values eye, then "Minhas contas". */
+/** "Saldo geral" and the end-of-month forecast beside it, with the hide-values eye, then "Minhas contas". */
 @Composable
 private fun BalanceAndAccountsCard(
     state: HomeUiState,
@@ -210,7 +228,18 @@ private fun BalanceAndAccountsCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Saldo geral", style = MaterialTheme.typography.bodyMedium, color = colors.dim)
-                AmountText(state.totalBalanceCents, style = MaterialTheme.typography.displaySmall, color = colors.text, countUp = true)
+                AmountText(state.totalBalanceCents, style = MaterialTheme.typography.displaySmall, color = colors.text, countUp = true, shrinkTo = 18.sp)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                Text("PREVISÃO", style = MaterialTheme.typography.labelSmall, color = colors.faint)
+                AmountText(
+                    state.forecastCents,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (state.forecastCents < 0) colors.danger else colors.accent,
+                    countUp = true,
+                )
+                Text("fim de ${Dates.monthShort(state.month).lowercase()}", style = MaterialTheme.typography.bodySmall, color = colors.faint)
             }
             IconButton(onClick = {
                 haptic.performHapticFeedback(if (hidden) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
@@ -254,7 +283,7 @@ private fun BalanceAndAccountsCard(
 }
 
 @Composable
-private fun CardsCard(cards: List<CardSummary>, onAddCard: () -> Unit, onCardClick: (Long) -> Unit) {
+private fun CardsCard(cards: List<CardSummary>, onAddCard: () -> Unit, onCardClick: (Long) -> Unit, onPayCard: (Long) -> Unit) {
     FenvorCard(HomeCardModifier, contentPadding = PaddingValues(20.dp)) {
         CardTitle("Meus cartões")
         if (cards.isEmpty()) {
@@ -265,7 +294,7 @@ private fun CardsCard(cards: List<CardSummary>, onAddCard: () -> Unit, onCardCli
                 bordered = false,
             )
         } else {
-            CardsColumn(cards, onCardClick, Modifier.padding(top = 14.dp, bottom = 18.dp))
+            CardsColumn(cards, onCardClick, onPayCard, Modifier.padding(top = 14.dp, bottom = 18.dp))
         }
         OutlineButton("Adicionar cartão", onAddCard)
     }
@@ -273,39 +302,30 @@ private fun CardsCard(cards: List<CardSummary>, onAddCard: () -> Unit, onCardCli
 
 /** The cards one below the other, each showing its open invoice, as in Carteira. */
 @Composable
-private fun CardsColumn(cards: List<CardSummary>, onCardClick: (Long) -> Unit, modifier: Modifier = Modifier) {
+private fun CardsColumn(cards: List<CardSummary>, onCardClick: (Long) -> Unit, onPayCard: (Long) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         cards.forEach { summary ->
-            val card = summary.card
-            CardVisual(
-                nickname = card.nickname,
-                issuer = card.issuer,
-                lastFourDigits = card.lastFourDigits,
-                dueDay = card.dueDay,
-                color = card.color,
-                invoice = summary,
-                onClick = { onCardClick(card.id) },
-            )
+            CardVisual(summary, onClick = { onCardClick(summary.card.id) }, onPay = { onPayCard(summary.card.id) })
         }
     }
 }
 
 @Composable
-private fun CategoriesShortcut(onOpenCategories: () -> Unit) {
+private fun Shortcut(icon: Int, title: String, text: String, onClick: () -> Unit) {
     val colors = FenvorTheme.colors
     FenvorCard(
         HomeCardModifier,
-        onClick = onOpenCategories,
-        onClickLabel = "Abrir categorias",
+        onClick = onClick,
+        onClickLabel = "Abrir $title",
         cornerMark = false,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconTile(R.drawable.ic_category, tint = colors.accent2, background = colors.accentSoft, size = 46.dp)
+            IconTile(icon, tint = colors.accent2, background = colors.accentSoft, size = 46.dp)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text("Personalizar categorias", style = MaterialTheme.typography.titleSmall, color = colors.text)
-                Text("Toque aqui para criar e editar suas categorias.", style = MaterialTheme.typography.bodySmall, color = colors.faint)
+                Text(title, style = MaterialTheme.typography.titleSmall, color = colors.text)
+                Text(text, style = MaterialTheme.typography.bodySmall, color = colors.faint)
             }
             Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, tint = colors.accent2)
         }

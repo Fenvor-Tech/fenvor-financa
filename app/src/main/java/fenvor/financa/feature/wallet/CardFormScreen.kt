@@ -1,5 +1,7 @@
 package fenvor.financa.feature.wallet
 
+import fenvor.financa.core.designsystem.component.DeleteButton
+import fenvor.financa.core.designsystem.component.SwitchRow
 import fenvor.financa.R
 import fenvor.financa.core.designsystem.component.ColorSwatches
 import fenvor.financa.core.designsystem.component.CurrencyInput
@@ -7,12 +9,10 @@ import fenvor.financa.core.designsystem.component.Field
 import fenvor.financa.core.designsystem.component.FormScaffold
 import fenvor.financa.core.designsystem.component.GenericAccountIcon
 import fenvor.financa.core.designsystem.component.GenericCardIcon
-import fenvor.financa.core.designsystem.component.IconTile
 import fenvor.financa.core.designsystem.component.InstitutionMark
 import fenvor.financa.core.designsystem.component.OutlineButton
 import fenvor.financa.core.designsystem.component.PickerRow
 import fenvor.financa.core.designsystem.component.PickerSheet
-import fenvor.financa.core.designsystem.component.SearchInput
 import fenvor.financa.core.designsystem.component.SelectBox
 import fenvor.financa.core.designsystem.component.SheetEmpty
 import fenvor.financa.core.designsystem.component.SheetRow
@@ -28,7 +28,6 @@ import fenvor.financa.core.model.FinanceData
 import fenvor.financa.core.model.Institution
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,27 +44,22 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import java.text.Normalizer
 
 @Immutable
 data class CardFormUiState(
@@ -79,6 +73,7 @@ data class CardFormUiState(
     val dueDay: Int = 5,
     val paymentAccountId: Long? = null,
     val color: Long = SwatchColors.first(),
+    val archived: Boolean = false,
     val accounts: List<Account> = emptyList(),
 ) {
     val lastFourValid: Boolean get() = lastFourDigits.isEmpty() || lastFourDigits.length == 4
@@ -95,6 +90,7 @@ data class CardFormUiState(
         dueDay = dueDay,
         paymentAccountId = paymentAccountId,
         color = color,
+        archived = archived,
     )
 
     companion object {
@@ -111,6 +107,7 @@ data class CardFormUiState(
                 dueDay = c.dueDay,
                 paymentAccountId = c.paymentAccountId,
                 color = c.color,
+                archived = c.archived,
                 accounts = data.accounts,
             )
         }
@@ -126,6 +123,7 @@ sealed interface CardFormAction {
     data class SetDueDay(val day: Int) : CardFormAction
     data class SetPaymentAccount(val accountId: Long?) : CardFormAction
     data class SetColor(val color: Long) : CardFormAction
+    data class SetArchived(val archived: Boolean) : CardFormAction
 }
 
 private const val MAX_NAME = 40
@@ -139,6 +137,7 @@ fun CardFormUiState.reduce(action: CardFormAction): CardFormUiState = when (acti
     is CardFormAction.SetDueDay -> copy(dueDay = action.day.coerceIn(1, 31))
     is CardFormAction.SetPaymentAccount -> copy(paymentAccountId = action.accountId)
     is CardFormAction.SetColor -> copy(color = action.color)
+    is CardFormAction.SetArchived -> copy(archived = action.archived)
 }
 
 /** Which picker sheet of the card form is open. */
@@ -153,6 +152,9 @@ fun CardFormScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     showTopBar: Boolean = true,
+    /** Editing only: deletes the card and its [linkedTransactions] purchases and payments. */
+    onDelete: (() -> Unit)? = null,
+    linkedTransactions: Int = 0,
 ) {
     var sheet by rememberSaveable { mutableStateOf<CardSheet?>(null) }
     val creating = state.editingId == null
@@ -217,6 +219,24 @@ fun CardFormScreen(
         Field("Cor") {
             ColorSwatches(SwatchColors, state.color, { onAction(CardFormAction.SetColor(it)) })
         }
+        if (!creating) {
+            SwitchRow(
+                title = "Arquivar cartão",
+                description = "Some da Home, das escolhas e da previsão. As compras continuam no histórico.",
+                checked = state.archived,
+                onCheckedChange = { onAction(CardFormAction.SetArchived(it)) },
+            )
+        }
+        if (onDelete != null) {
+            DeleteButton(
+                label = "Excluir cartão",
+                confirmTitle = "Excluir ${state.nickname.trim()}?",
+                confirmText = "$linkedTransactions compras e pagamentos de fatura serão apagados junto, e os fixos e parcelas dele também. " +
+                    "Para só esconder, use \"Arquivar\". Não dá para desfazer.",
+                onDelete = onDelete,
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp),
+            )
+        }
     }
 
     val dismiss = { sheet = null }
@@ -225,7 +245,7 @@ fun CardFormScreen(
         CardSheet.CLOSING_DAY -> DaySheet("Dia de fechamento", state.closingDay, { onAction(CardFormAction.SetClosingDay(it)) }, dismiss)
         CardSheet.DUE_DAY -> DaySheet("Dia de vencimento", state.dueDay, { onAction(CardFormAction.SetDueDay(it)) }, dismiss)
         CardSheet.ACCOUNT -> AccountSheet(
-            accounts = state.accounts,
+            accounts = state.accounts.filter { !it.archived || it.id == state.paymentAccountId },
             selectedId = state.paymentAccountId,
             onSelect = { onAction(CardFormAction.SetPaymentAccount(it)) },
             onAddAccount = onAddAccount,

@@ -1,11 +1,9 @@
 package fenvor.financa.feature.settings
 
 import fenvor.financa.R
-import fenvor.financa.core.designsystem.component.FenvorCard
 import fenvor.financa.core.designsystem.component.Badge
 import fenvor.financa.core.designsystem.component.BadgeTone
 import fenvor.financa.core.designsystem.component.IconTile
-import fenvor.financa.core.designsystem.component.ScreenMargin
 import fenvor.financa.core.designsystem.component.SectionTitle
 import fenvor.financa.core.designsystem.component.TopBar
 import fenvor.financa.core.designsystem.theme.FenvorTheme
@@ -22,7 +20,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text

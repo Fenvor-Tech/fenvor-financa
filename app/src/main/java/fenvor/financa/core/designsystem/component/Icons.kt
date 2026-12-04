@@ -4,6 +4,8 @@ import fenvor.financa.R
 import fenvor.financa.core.designsystem.theme.FenvorTheme
 import fenvor.financa.core.model.Institution
 import fenvor.financa.core.model.CategoryIcon
+import fenvor.financa.core.model.CommitmentKind
+import fenvor.financa.core.model.PaymentMethod
 import fenvor.financa.core.model.TransactionType
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
@@ -76,6 +78,22 @@ fun TransactionType.label(): String = when (this) {
     TransactionType.EXPENSE -> "Despesa"
     TransactionType.INCOME -> "Receita"
     TransactionType.TRANSFER -> "Transferência"
+}
+
+fun PaymentMethod.label(): String = when (this) {
+    PaymentMethod.PIX -> "Pix"
+    PaymentMethod.TRANSFER -> "TED"
+    PaymentMethod.DEBIT -> "Débito"
+    PaymentMethod.CREDIT -> "Crédito"
+    PaymentMethod.WITHDRAWAL -> "Saque"
+    PaymentMethod.BOLETO -> "Boleto"
+}
+
+fun CommitmentKind.label(): String = when (this) {
+    CommitmentKind.FIXED -> "Todo mês"
+    CommitmentKind.PURCHASE -> "Compra"
+    CommitmentKind.FINANCING -> "Financiamento"
+    CommitmentKind.CONSORTIUM -> "Consórcio"
 }
 
 /** Color that tells income, expense and transfer apart (always paired with a sign or icon). */

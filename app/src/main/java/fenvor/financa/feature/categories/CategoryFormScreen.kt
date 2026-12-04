@@ -1,5 +1,7 @@
 package fenvor.financa.feature.categories
 
+import androidx.compose.foundation.layout.padding
+import fenvor.financa.core.designsystem.component.DeleteButton
 import fenvor.financa.core.designsystem.component.ColorSwatches
 import fenvor.financa.core.designsystem.component.Field
 import fenvor.financa.core.designsystem.component.FormScaffold
@@ -85,6 +87,9 @@ fun CategoryFormScreen(
     onSave: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Editing only: deletes the category; its [linkedTransactions] transactions are kept without one. */
+    onDelete: (() -> Unit)? = null,
+    linkedTransactions: Int = 0,
 ) {
     val colors = FenvorTheme.colors
     val typeColors = CategoryTypes.associateWith { it.color() }
@@ -142,6 +147,15 @@ fun CategoryFormScreen(
         }
         Field("Cor") {
             ColorSwatches(SwatchColors, state.color, { onAction(CategoryFormAction.SetColor(it)) })
+        }
+        if (onDelete != null) {
+            DeleteButton(
+                label = "Excluir categoria",
+                confirmTitle = "Excluir ${state.name.trim()}?",
+                confirmText = "Os $linkedTransactions lançamentos dela continuam, em \"Sem categoria\".",
+                onDelete = onDelete,
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp),
+            )
         }
     }
 }

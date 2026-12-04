@@ -4,6 +4,17 @@ import fenvor.financa.R
 import fenvor.financa.core.designsystem.component.PreviewSurface
 import fenvor.financa.core.designsystem.theme.FenvorTheme
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.SideEffect
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -48,18 +59,31 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Bottom navigation: a floating pill above the gesture area with four icon-only tabs (the active
- * one gets a tinted pill) and a larger hexagonal + button in the middle that rises above it.
+ * Bottom navigation: a floating pill above the gesture area with four icon-only tabs and a larger
+ * hexagonal + button in the middle that rises above it. A tinted pill slides to the active tab.
+ * While "Adicionar" is open ([selected] null, [adding]) the pill fades out and the + turns into a ×
+ * that closes it.
  */
 @Composable
 fun FenvorBottomBar(
-    selected: TopLevelDestination,
+    selected: TopLevelDestination?,
     onSelect: (TopLevelDestination) -> Unit,
     onAddClick: () -> Unit,
     modifier: Modifier = Modifier,
+    adding: Boolean = false,
 ) {
     val colors = FenvorTheme.colors
     val haptic = LocalHapticFeedback.current
+    // Five equal slots: two tabs, the + button, two tabs.
+    val slot = selected?.let { val i = TopLevelDestination.entries.indexOf(it); if (i >= 2) i + 1 else i }
+    var lastSlot by remember { mutableIntStateOf(slot ?: 0) }
+    SideEffect { if (slot != null) lastSlot = slot }
+    val pillSlot by animateFloatAsState(
+        (slot ?: lastSlot).toFloat(),
+        spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+        label = "barPill",
+    )
+    val pillAlpha by animateFloatAsState(if (slot == null) 0f else 1f, tween(180), label = "barPillAlpha")
     Row(
         modifier
             .fillMaxWidth()
@@ -73,13 +97,25 @@ fun FenvorBottomBar(
                 val outline = PillShape.createOutline(size, layoutDirection, this)
                 drawOutline(outline, colors.bg2)
                 drawOutline(outline, colors.border, style = Stroke(1.dp.toPx()))
+                // The active tab's pill, drawn here so it can slide from one tab to the next.
+                val inset = 6.dp.toPx()
+                val slotWidth = (size.width - 2 * inset) / 5
+                val pad = 2.dp.toPx()
+                val height = size.height - 2 * inset
+                drawRoundRect(
+                    color = colors.accentSoft,
+                    topLeft = Offset(inset + pillSlot * slotWidth + pad, inset),
+                    size = Size(slotWidth - 2 * pad, height),
+                    cornerRadius = CornerRadius(height / 2),
+                    alpha = pillAlpha,
+                )
             }
             .padding(horizontal = 6.dp)
             .selectableGroup(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TopLevelDestination.entries.forEachIndexed { index, destination ->
-            if (index == 2) AddButton(onAddClick, Modifier.weight(1f))
+            if (index == 2) AddButton(adding, onAddClick, Modifier.weight(1f))
             BarItem(
                 destination = destination,
                 selected = destination == selected,
@@ -101,14 +137,12 @@ private fun BarItem(
     modifier: Modifier = Modifier,
 ) {
     val colors = FenvorTheme.colors
-    val tile by animateColorAsState(if (selected) colors.accentSoft else Color.Transparent, label = "barTile")
     val icon by animateColorAsState(if (selected) colors.accent2 else colors.faint, label = "barIcon")
     Box(
         modifier
             .fillMaxHeight()
             .padding(vertical = 6.dp, horizontal = 2.dp)
             .clip(PillShape)
-            .background(tile)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -117,11 +151,14 @@ private fun BarItem(
     }
 }
 
+/** The + button; while [adding] it turns into a × (a quarter turn of the +) with a ring, and closes "Adicionar". */
 @Composable
-private fun AddButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun AddButton(adding: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = FenvorTheme.colors
     val haptic = LocalHapticFeedback.current
-    val label = "Adicionar"
+    val label = if (adding) "Fechar Adicionar" else "Adicionar"
+    val turn by animateFloatAsState(if (adding) 45f else 0f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow), label = "addTurn")
+    val ring by animateFloatAsState(if (adding) 1f else 0f, tween(200), label = "addRing")
     Box(modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
         Box(
             Modifier
@@ -130,6 +167,17 @@ private fun AddButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
                 .shadow(12.dp, HexagonShape, ambientColor = colors.accent2.copy(alpha = 0.4f), spotColor = colors.accent2.copy(alpha = 0.6f))
                 .clip(HexagonShape)
                 .background(Brush.verticalGradient(listOf(colors.accent, colors.accent2)))
+                .drawWithContent {
+                    drawContent()
+                    // White ring inside the hexagon while "Adicionar" is open.
+                    if (ring > 0f) {
+                        drawOutline(
+                            HexagonShape.createOutline(size, layoutDirection, this),
+                            Color.White.copy(alpha = 0.85f * ring),
+                            style = Stroke(3.dp.toPx()),
+                        )
+                    }
+                }
                 .clickable(role = Role.Button, onClickLabel = label) {
                     haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                     onClick()
@@ -140,7 +188,7 @@ private fun AddButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
                 painterResource(R.drawable.ic_add),
                 contentDescription = label,
                 tint = Color.White,
-                modifier = Modifier.size(32.dp),
+                modifier = Modifier.size(32.dp).rotate(turn),
             )
         }
     }

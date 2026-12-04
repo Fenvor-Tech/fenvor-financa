@@ -12,6 +12,9 @@ import fenvor.financa.feature.categories.CategoriesScreen
 import fenvor.financa.feature.categories.CategoryFormScreen
 import fenvor.financa.feature.categories.CategoryFormUiState
 import fenvor.financa.feature.categories.reduce
+import fenvor.financa.feature.commitments.CommitmentsScreen
+import fenvor.financa.feature.commitments.CommitmentsUiState
+import fenvor.financa.feature.commitments.anticipate
 import fenvor.financa.feature.home.HomeScreen
 import fenvor.financa.feature.home.HomeUiState
 import fenvor.financa.feature.reports.ReportsScreen
@@ -29,7 +32,7 @@ import fenvor.financa.feature.transactions.TransactionFormUiState
 import fenvor.financa.feature.transactions.TransactionsScreen
 import fenvor.financa.feature.transactions.TransactionsUiState
 import fenvor.financa.feature.transactions.reduce
-import fenvor.financa.feature.transactions.toTransactions
+import fenvor.financa.feature.transactions.toSave
 import fenvor.financa.feature.wallet.AccountFormScreen
 import fenvor.financa.feature.wallet.AccountFormUiState
 import fenvor.financa.feature.wallet.CardFormAction
@@ -62,6 +65,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -70,6 +74,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -77,13 +82,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.animation.scaleIn
+import androidx.navigation3.scene.Scene
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.Duration
 import java.time.YearMonth
 
 /**
@@ -104,6 +113,16 @@ fun FenvorNavHost(darkTheme: Boolean, onToggleTheme: () -> Unit) {
     val loaded by vm.data.collectAsStateWithLifecycle()
     val backStack = rememberNavBackStack(HomeKey)
     var hideValues by rememberSaveable { mutableStateOf(false) }
+    // One "today" for every screen: refreshed when the app comes back and at midnight while it is open.
+    var today by remember { mutableStateOf(LocalDate.now()) }
+    LifecycleResumeEffect(Unit) {
+        today = LocalDate.now()
+        onPauseOrDispose {}
+    }
+    LaunchedEffect(today) {
+        delay(Duration.between(LocalDateTime.now(), today.plusDays(1).atStartOfDay()).toMillis().coerceAtLeast(0) + 1_000)
+        today = LocalDate.now()
+    }
     val selectedTab = backStack.lastOrNull { TopLevelDestination.of(it) != null }
         ?.let(TopLevelDestination::of) ?: TopLevelDestination.HOME
 
@@ -129,10 +148,12 @@ fun FenvorNavHost(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                 containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets(0),
                 bottomBar = {
+                    val adding = backStack.lastOrNull() is AddKey
                     FenvorBottomBar(
-                        selected = selectedTab,
+                        selected = selectedTab.takeIf { !adding },
                         onSelect = ::openTab,
-                        onAddClick = { if (backStack.lastOrNull() !is AddKey) backStack.add(AddKey()) },
+                        onAddClick = { if (adding) pop() else backStack.add(AddKey()) },
+                        adding = adding,
                     )
                 },
             ) { padding ->
@@ -147,13 +168,13 @@ fun FenvorNavHost(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                 NavDisplay(
                     backStack = backStack,
                     onBack = ::pop,
-                    transitionSpec = { forwardTransition() },
-                    popTransitionSpec = { popTransition() },
+                    transitionSpec = { if (initialState.isTab() && targetState.isTab()) tabTransition() else forwardTransition() },
+                    popTransitionSpec = { if (initialState.isTab() && targetState.isTab()) tabTransition() else popTransition() },
                     predictivePopTransitionSpec = { popTransition(predictive = true) },
                     entryProvider = entryProvider {
-                        entry<HomeKey> {
+                        entry<HomeKey>(metadata = TabEntry) {
                             HomeScreen(
-                                state = remember(data) { HomeUiState.from(data, LocalDate.now(), LocalTime.now().hour) },
+                                state = remember(data, today) { HomeUiState.from(data, today, LocalTime.now().hour) },
                                 onToggleHideValues = { hideValues = !hideValues },
                                 darkTheme = darkTheme,
                                 onToggleTheme = onToggleTheme,
@@ -162,15 +183,17 @@ fun FenvorNavHost(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                                 onAddAccount = { backStack.add(AddKey(AddTab.ACCOUNT)) },
                                 onAddCard = { backStack.add(AddKey(AddTab.CARD)) },
                                 onCardClick = { backStack.add(CardFormKey(it)) },
+                                onPayCard = { backStack.add(AddKey(payCardId = it)) },
                                 onOpenCategories = { backStack.add(CategoriesKey) },
+                                onOpenCommitments = { backStack.add(CommitmentsKey) },
                                 onOpenReports = { openTab(TopLevelDestination.REPORTS) },
                                 onSeeAllTransactions = { openTab(TopLevelDestination.TRANSACTIONS) },
                                 onTransactionClick = { backStack.add(TransactionFormKey(it)) },
                                 contentPadding = padding,
                             )
                         }
-                        entry<TransactionsKey> {
-                            var month by rememberSaveable { mutableStateOf(YearMonth.now()) }
+                        entry<TransactionsKey>(metadata = TabEntry) {
+                            var month by rememberSaveable { mutableStateOf(YearMonth.from(today)) }
                             var filter by rememberSaveable { mutableStateOf(TransactionFilter.ALL) }
                             TransactionsScreen(
                                 state = remember(data, month, filter) { TransactionsUiState.from(data, month, filter) },
@@ -180,18 +203,19 @@ fun FenvorNavHost(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                                 contentPadding = padding,
                             )
                         }
-                        entry<WalletKey> {
+                        entry<WalletKey>(metadata = TabEntry) {
                             WalletScreen(
-                                state = remember(data) { WalletUiState.from(data, LocalDate.now()) },
+                                state = remember(data, today) { WalletUiState.from(data, today) },
                                 onAccountClick = { backStack.add(AccountFormKey(it)) },
                                 onCardClick = { backStack.add(CardFormKey(it)) },
+                                onPayCard = { backStack.add(AddKey(payCardId = it)) },
                                 onAddAccount = { backStack.add(AddKey(AddTab.ACCOUNT)) },
                                 onAddCard = { backStack.add(AddKey(AddTab.CARD)) },
                                 contentPadding = padding,
                             )
                         }
-                        entry<ReportsKey> {
-                            var month by rememberSaveable { mutableStateOf(YearMonth.now()) }
+                        entry<ReportsKey>(metadata = TabEntry) {
+                            var month by rememberSaveable { mutableStateOf(YearMonth.from(today)) }
                             ReportsScreen(
                                 state = remember(data, month) { ReportsUiState.from(data, month) },
                                 onMonthChange = { month = it },
@@ -207,7 +231,10 @@ fun FenvorNavHost(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                             // saving, it is reopened with the new account picked.
                             var returnTab by rememberSaveable { mutableStateOf<AddTab?>(null) }
                             // One state per tab, so switching tabs keeps what was typed.
-                            var transaction by remember { mutableStateOf(TransactionFormUiState.from(data, null, LocalDate.now())) }
+                            var transaction by remember {
+                                val form = key.payCardId?.let { TransactionFormUiState.forInvoice(data, it, today) }
+                                mutableStateOf(form ?: TransactionFormUiState.from(data, null, today))
+                            }
                             var account by remember { mutableStateOf(AccountFormUiState()) }
                             var card by remember { mutableStateOf(CardFormUiState()) }
                             fun createAccountFrom(from: AddTab) {
@@ -241,11 +268,11 @@ fun FenvorNavHost(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                                         val state = transaction.copy(categories = data.categories, accounts = data.accounts, cards = data.cards)
                                         TransactionFormScreen(
                                             state = state,
-                                            today = LocalDate.now(),
+                                            today = today,
                                             onAction = { transaction = state.reduce(it) },
                                             onAddAccount = { createAccountFrom(AddTab.TRANSACTION) },
                                             onAddCategory = { backStack.add(CategoryFormKey(type = it)) },
-                                            onSave = { saveAndClose(key) { vm.saveTransactions(state.toTransactions(System.currentTimeMillis())) } },
+                                            onSave = { saveAndClose(key) { vm.save(state.toSave(System.currentTimeMillis())) } },
                                             onClose = ::pop,
                                             showTopBar = false,
                                         )
@@ -272,15 +299,15 @@ fun FenvorNavHost(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                             }
                         }
                         entry<TransactionFormKey> { key ->
-                            var form by remember(key) { mutableStateOf(TransactionFormUiState.from(data, key.transactionId, LocalDate.now())) }
+                            var form by remember(key) { mutableStateOf(TransactionFormUiState.from(data, key.transactionId, today)) }
                             val state = form.copy(categories = data.categories, accounts = data.accounts, cards = data.cards)
                             TransactionFormScreen(
                                 state = state,
-                                today = LocalDate.now(),
+                                today = today,
                                 onAction = { form = state.reduce(it) },
                                 onAddAccount = { backStack.add(AddKey(AddTab.ACCOUNT)) },
                                 onAddCategory = { backStack.add(CategoryFormKey(type = it)) },
-                                onSave = { saveAndClose(key) { vm.saveTransactions(state.toTransactions(System.currentTimeMillis())) } },
+                                onSave = { saveAndClose(key) { vm.save(state.toSave(System.currentTimeMillis())) } },
                                 onClose = ::pop,
                                 modifier = detail,
                                 onDelete = { saveAndClose(key) { vm.deleteTransaction(key.transactionId) } },
@@ -288,17 +315,21 @@ fun FenvorNavHost(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                         }
                         entry<AccountFormKey> { key ->
                             var state by remember(key) { mutableStateOf(AccountFormUiState.from(data, key.accountId)) }
+                            val id = key.accountId
                             AccountFormScreen(
                                 state,
                                 onAction = { state = state.reduce(it) },
                                 onSave = { saveAndClose(key) { vm.saveAccount(state.toAccount()) } },
                                 onClose = ::pop,
                                 modifier = detail,
+                                onDelete = data.account(id)?.let { { saveAndClose(key) { vm.deleteAccount(it.id) } } },
+                                linkedTransactions = data.transactions.count { it.accountId == id || it.destinationAccountId == id },
                             )
                         }
                         entry<CardFormKey> { key ->
                             var form by remember(key) { mutableStateOf(CardFormUiState.from(data, key.cardId)) }
                             val state = form.copy(accounts = data.accounts)
+                            val id = key.cardId
                             CardFormScreen(
                                 state,
                                 onAction = { form = state.reduce(it) },
@@ -306,6 +337,8 @@ fun FenvorNavHost(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                                 onSave = { saveAndClose(key) { vm.saveCard(state.toCard()) } },
                                 onClose = ::pop,
                                 modifier = detail,
+                                onDelete = data.card(id)?.let { { saveAndClose(key) { vm.deleteCard(it.id) } } },
+                                linkedTransactions = data.transactions.count { it.cardId == id || it.destinationCardId == id },
                             )
                         }
                         entry<SettingsKey> {
@@ -336,7 +369,10 @@ fun FenvorNavHost(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                                         cards = data.cards.size,
                                         categories = data.categories.size,
                                         transactions = data.transactions.size,
-                                        bytes = context.dataDir.walkTopDown().filter { it.isFile }.sumOf { it.length() },
+                                        // The cache (where a downloaded update waits) isn't the user's data.
+                                        bytes = context.dataDir.walkTopDown()
+                                            .onEnter { it != context.cacheDir && it != context.codeCacheDir }
+                                            .filter { it.isFile }.sumOf { it.length() },
                                     )
                                 }
                             }
@@ -361,8 +397,8 @@ fun FenvorNavHost(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                                 accessGranted = granted,
                                 onGrantAccess = { context.openNotificationAccessSettings() },
                                 apps = apps.orEmpty(),
-                                accounts = data.accounts,
-                                cards = data.cards,
+                                accounts = data.activeAccounts,
+                                cards = data.activeCards,
                                 rules = rules.orEmpty(),
                                 onAddApp = { picked ->
                                     // Start linked to the account and card of the same bank, if any.
@@ -371,8 +407,8 @@ fun FenvorNavHost(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                                         NotificationAppEntity(
                                             packageName = picked.packageName,
                                             label = picked.label,
-                                            accountId = data.accounts.firstOrNull { it.institution == bank }?.id,
-                                            cardId = data.cards.firstOrNull { it.issuer == bank }?.id,
+                                            accountId = data.activeAccounts.firstOrNull { it.institution == bank }?.id,
+                                            cardId = data.activeCards.firstOrNull { it.issuer == bank }?.id,
                                         ),
                                     )
                                     backStack.add(NotificationAppKey(picked.packageName))
@@ -393,8 +429,8 @@ fun FenvorNavHost(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                                 NotificationAppScreen(
                                     app = app,
                                     channels = channels.orEmpty().filter { it.packageName == key.packageName },
-                                    accounts = data.accounts,
-                                    cards = data.cards,
+                                    accounts = data.activeAccounts,
+                                    cards = data.activeCards,
                                     onChange = notifications::saveApp,
                                     onChannelToggle = { channel, on -> notifications.setChannelEnabled(key.packageName, channel, on) },
                                     onRemove = { saveAndClose(key) { notifications.removeApp(key.packageName) } },
@@ -402,6 +438,16 @@ fun FenvorNavHost(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                                     modifier = detail,
                                 )
                             }
+                        }
+                        entry<CommitmentsKey> {
+                            CommitmentsScreen(
+                                state = remember(data, today) { CommitmentsUiState.from(data, today) },
+                                onBack = ::pop,
+                                onAdd = { backStack.add(AddKey()) },
+                                onAnticipate = { vm.saveTransactions(listOf(data.anticipate(it, today))) },
+                                onDelete = vm::deleteCommitment,
+                                modifier = detail,
+                            )
                         }
                         entry<CategoriesKey> {
                             CategoriesScreen(
@@ -414,12 +460,15 @@ fun FenvorNavHost(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                         }
                         entry<CategoryFormKey> { key ->
                             var state by remember(key) { mutableStateOf(CategoryFormUiState.from(data, key.categoryId, key.type)) }
+                            val id = key.categoryId
                             CategoryFormScreen(
                                 state,
                                 onAction = { state = state.reduce(it) },
                                 onSave = { saveAndClose(key) { vm.saveCategory(state.toCategory()) } },
                                 onClose = ::pop,
                                 modifier = detail,
+                                onDelete = data.category(id)?.let { { saveAndClose(key) { vm.deleteCategory(it.id) } } },
+                                linkedTransactions = data.transactions.count { it.categoryId == id },
                             )
                         }
                     },
@@ -453,6 +502,16 @@ private fun NavBackStack<NavKey>.resetTo(tab: TopLevelDestination) {
         if (tab != TopLevelDestination.HOME) add(tab.key)
     }
 }
+
+/** Marks the four tab screens, so switching between them gets [tabTransition]. */
+private val TabEntry = mapOf("fenvor.tab" to true)
+
+private fun Scene<*>.isTab() = metadata["fenvor.tab"] == true
+
+/** Between tabs, a fade-through: the old one fades out quickly, then the new one fades and scales in. */
+private fun tabTransition(): ContentTransform =
+    (fadeIn(tween(220, delayMillis = 90)) + scaleIn(tween(220, delayMillis = 90), initialScale = 0.97f)) togetherWith
+        fadeOut(tween(90))
 
 /** New screens fade in while rising slightly (web: `rise`). */
 private fun forwardTransition(): ContentTransform =

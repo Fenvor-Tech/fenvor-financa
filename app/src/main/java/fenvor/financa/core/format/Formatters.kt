@@ -31,15 +31,6 @@ object Money {
         return "${sign}R$ $grouped,${centavos.toString().padStart(2, '0')}"
     }
 
-    /** Next value when typing on a bank-style keypad: digits push in from the right. */
-    fun appendDigit(cents: Long, digit: Int): Long {
-        require(digit in 0..9)
-        val next = cents * 10 + digit
-        return if (next.toString().length > MAX_INPUT_DIGITS) cents else next
-    }
-
-    fun dropDigit(cents: Long): Long = cents / 10
-
     /** Turns whatever was typed into cents, keeping only digits ("1.234,5x6" -> 123456). */
     fun centsFromDigits(text: String): Long =
         text.filter(Char::isDigit).trimStart('0').take(MAX_INPUT_DIGITS).ifEmpty { "0" }.toLong()
@@ -49,10 +40,6 @@ object Dates {
     private val dayHeader = DateTimeFormatter.ofPattern("EEE, dd MMM", PtBr)
     private val shortDate = DateTimeFormatter.ofPattern("dd/MM/yyyy", PtBr)
     private val dayMonth = DateTimeFormatter.ofPattern("dd/MM", PtBr)
-
-    /** "DEZEMBRO 2026" */
-    fun monthYear(month: YearMonth): String =
-        "${month.month.getDisplayName(TextStyle.FULL, PtBr)} ${month.year}".uppercase(PtBr)
 
     /** "Dezembro 2026" */
     fun monthYearTitle(month: YearMonth): String =

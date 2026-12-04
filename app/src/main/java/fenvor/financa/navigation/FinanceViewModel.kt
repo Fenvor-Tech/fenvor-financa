@@ -7,6 +7,7 @@ import fenvor.financa.core.model.Category
 import fenvor.financa.core.model.CreditCard
 import fenvor.financa.core.model.FinanceData
 import fenvor.financa.core.model.Transaction
+import fenvor.financa.feature.transactions.FormSave
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
@@ -42,8 +43,35 @@ class FinanceViewModel(private val repository: FinanceRepository) : ViewModel() 
         viewModelScope.launch { repository.saveTransactions(transactions) }
     }
 
+    /** Saves the transaction form: its transactions, and the commitment they belong to when it repeats. */
+    fun save(form: FormSave) {
+        viewModelScope.launch {
+            if (form.commitment == null) {
+                repository.saveTransactions(form.transactions)
+            } else {
+                repository.saveCommitment(form.commitment, form.transactions)
+            }
+        }
+    }
+
+    fun deleteCommitment(id: Long, unpaidIds: List<Long>) {
+        viewModelScope.launch { repository.deleteCommitment(id, unpaidIds) }
+    }
+
     fun deleteTransaction(id: Long) {
         viewModelScope.launch { repository.deleteTransaction(id) }
+    }
+
+    fun deleteAccount(id: Long) {
+        viewModelScope.launch { repository.deleteAccount(id) }
+    }
+
+    fun deleteCard(id: Long) {
+        viewModelScope.launch { repository.deleteCard(id) }
+    }
+
+    fun deleteCategory(id: Long) {
+        viewModelScope.launch { repository.deleteCategory(id) }
     }
 
     fun deleteAllFinanceData() {

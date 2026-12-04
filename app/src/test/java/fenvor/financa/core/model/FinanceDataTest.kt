@@ -63,6 +63,10 @@ class FinanceDataTest {
         assertEquals(listOf(market, food), spending.map { it.category })
         assertEquals(listOf(150_000L, 129_000L), spending.map { it.cents })
         assertEquals(1f, spending.sumOf { it.fraction.toDouble() }.toFloat(), 0.0001f)
+
+        val loose = data.copy(transactions = data.transactions + Transaction(99, "Sem nada", 1_000, TransactionType.EXPENSE, LocalDate.of(2026, 12, 3), null, data.accounts.first().id, null))
+        assertEquals(CategorySpending.Uncategorized, CategorySpending.of(loose, YearMonth.of(2026, 12)).last().category)
+        assertEquals(loose.totals(YearMonth.of(2026, 12)).second, ReportsUiState.from(loose, YearMonth.of(2026, 12)).totalExpenseCents)
     }
 
     @Test
@@ -87,5 +91,53 @@ class FinanceDataTest {
         assertEquals(2, home.accounts.size)
         assertEquals(430_000, home.totalBalanceCents) // savings is outside the total
         assertEquals("Boa noite", home.greeting)
+    }
+
+    @Test
+    fun `forecast takes what is still due this month out of the shown balance`() {
+        val month = YearMonth.of(2026, 12)
+        val pay = Commitment(10, CommitmentKind.FIXED, TransactionType.INCOME, "Salário", "empresa", 500_000, 5, salary.id, 1, null, month)
+        val netflix = Commitment(11, CommitmentKind.FIXED, TransactionType.EXPENSE, "Netflix", "netflix", 5_590, 20, food.id, 1, null, month)
+        val spotify = Commitment(12, CommitmentKind.FIXED, TransactionType.EXPENSE, "Spotify", "spotify", 2_190, 8, food.id, null, card.id, month)
+        val withFixed = data.copy(
+            // December's salary already came in.
+            transactions = data.transactions.map { if (it.id == 1L) it.copy(commitmentId = pay.id) else it },
+            commitments = listOf(pay, netflix, spotify),
+        )
+        assertEquals(listOf(netflix, spotify), withFixed.pendingFixed(month))
+        // 4300 shown - 990 unpaid - 100 December invoice (due on the 17th) - 55,90 Netflix - 21,90 Spotify on that invoice
+        assertEquals(313_220, withFixed.forecastEndOfMonth(today))
+    }
+
+    @Test
+    fun `an invoice payment lowers what is owed and the limit taken, never counted twice`() {
+        val december = YearMonth.of(2026, 12)
+        val payment = Transaction(
+            20, "Fatura", 6_000, TransactionType.TRANSFER, today, null, accountId = 1, cardId = null,
+            destinationCardId = card.id, invoiceMonth = december,
+        )
+        val paid = data.copy(transactions = data.transactions + payment)
+        assertEquals(10_000, data.invoiceDue(card, december))
+        assertEquals(4_000, paid.invoiceDue(card, december))
+        // December (due on the 17th) and January's future invoice.
+        assertEquals(30_000, data.cardUsed(card, today))
+        assertEquals(24_000, paid.cardUsed(card, today))
+        // Once December is past due it counts as paid.
+        assertEquals(20_000, data.cardUsed(card, LocalDate.of(2026, 12, 18)))
+        // Paying moves money from the balance to the invoice: the forecast and the month's spending stay the same.
+        assertEquals(321_000, data.forecastEndOfMonth(today))
+        assertEquals(321_000, paid.forecastEndOfMonth(today))
+        assertEquals(data.totals(december), paid.totals(december))
+    }
+
+    @Test
+    fun `an archived account leaves the total, the forecast and Home, but keeps its history`() {
+        val archived = data.copy(accounts = listOf(checking.copy(archived = true), savings), cards = listOf(card.copy(archived = true)))
+        val home = HomeUiState.from(archived, today, hour = 9)
+        assertEquals(listOf(savings.id), home.accounts.map { it.account.id })
+        assertTrue(home.cards.isEmpty())
+        assertEquals(0, home.totalBalanceCents)
+        assertEquals(0, archived.forecastEndOfMonth(today))
+        assertEquals("Corrente", archived.account(1)?.name) // still named in old transactions
     }
 }

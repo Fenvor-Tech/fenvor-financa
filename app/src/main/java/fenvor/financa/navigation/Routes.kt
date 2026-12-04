@@ -24,11 +24,15 @@ import kotlinx.serialization.Serializable
 
 @Serializable data object StorageKey : NavKey
 
+/** Fixed incomes and expenses, and installment plans. */
+@Serializable data object CommitmentsKey : NavKey
+
 /** Settings of one monitored app, by package name. */
 @Serializable data class NotificationAppKey(val packageName: String) : NavKey
 
 /** The "Adicionar" screen: new transaction, account or card, one tab each, opening on [tab]. */
-@Serializable data class AddKey(val tab: AddTab = AddTab.TRANSACTION) : NavKey
+/** [payCardId] opens the transaction form filled to pay that card's closed invoice. */
+@Serializable data class AddKey(val tab: AddTab = AddTab.TRANSACTION, val payCardId: Long? = null) : NavKey
 
 // Editing existing items (new ones go through AddKey).
 

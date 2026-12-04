@@ -30,6 +30,7 @@ class BankNotificationListener : NotificationListenerService() {
             title = title,
             text = text,
             postedAtMillis = sbn.postTime,
+            key = sbn.key,
         )
         val app = application as FenvorApp
         app.scope.launch { app.notificationProcessor.handle(incoming) }

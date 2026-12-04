@@ -1,5 +1,6 @@
 package fenvor.financa.feature.transactions
 
+import fenvor.financa.core.designsystem.component.DeleteButton
 import fenvor.financa.R
 import fenvor.financa.core.designsystem.component.ChoiceChip
 import fenvor.financa.core.designsystem.component.Field
@@ -7,10 +8,8 @@ import fenvor.financa.core.designsystem.component.FormScaffold
 import fenvor.financa.core.designsystem.component.GenericAccountIcon
 import fenvor.financa.core.designsystem.component.GenericCardIcon
 import fenvor.financa.core.designsystem.component.InstitutionMark
-import fenvor.financa.core.designsystem.component.ScreenMargin
 import fenvor.financa.core.designsystem.component.SecondaryButton
 import fenvor.financa.core.designsystem.component.Segmented
-import fenvor.financa.core.designsystem.component.Stepper
 import fenvor.financa.core.designsystem.component.SwitchRow
 import fenvor.financa.core.designsystem.component.TextInput
 import fenvor.financa.core.designsystem.component.Tile
@@ -20,67 +19,57 @@ import fenvor.financa.core.designsystem.component.label
 import fenvor.financa.core.designsystem.theme.FenvorTheme
 import fenvor.financa.core.format.Dates
 import fenvor.financa.core.format.Money
+import fenvor.financa.core.model.CommitmentKind
 import fenvor.financa.core.model.TransactionType
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TransactionFormScreen(
     state: TransactionFormUiState,
@@ -95,15 +84,7 @@ fun TransactionFormScreen(
     onDelete: (() -> Unit)? = null,
 ) {
     val colors = FenvorTheme.colors
-    var confirmDelete by rememberSaveable { mutableStateOf(false) }
     val typeColors = TransactionType.entries.associateWith { it.color() }
-    val focusManager = LocalFocusManager.current
-    // The amount keypad stays hidden until the amount is tapped.
-    var keypadOpen by rememberSaveable { mutableStateOf(false) }
-    val imeVisible = WindowInsets.isImeVisible
-    // Typing the description brings up the system keyboard, which takes the keypad's place.
-    LaunchedEffect(imeVisible) { if (imeVisible) keypadOpen = false }
-    BackHandler(enabled = keypadOpen) { keypadOpen = false }
     FormScaffold(
         title = if (state.editingId == null) "Novo lançamento" else "Editar lançamento",
         canSave = state.canSave,
@@ -111,25 +92,6 @@ fun TransactionFormScreen(
         onClose = onClose,
         modifier = modifier,
         showTopBar = showTopBar,
-        bottomContent = {
-            AnimatedVisibility(
-                visible = keypadOpen && !imeVisible,
-                enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
-                exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
-            ) {
-                Column(Modifier.padding(horizontal = ScreenMargin)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = { keypadOpen = false }) {
-                            Text("Concluir", style = MaterialTheme.typography.labelLarge, color = colors.accent3)
-                        }
-                    }
-                    AmountKeypad(
-                        onDigit = { onAction(TransactionFormAction.Digit(it)) },
-                        onBackspace = { onAction(TransactionFormAction.Backspace) },
-                    )
-                }
-            }
-        },
     ) {
         Segmented(
             options = TransactionType.entries,
@@ -138,14 +100,16 @@ fun TransactionFormScreen(
             label = { it.label() },
             selectedColor = { typeColors.getValue(it) },
         )
-        AmountDisplay(
+        AmountInput(
+            label = when {
+                state.amountIsTotal -> "VALOR TOTAL"
+                state.repeats == Repeat.INSTALLMENTS -> "VALOR DA PARCELA"
+                state.repeats == Repeat.MONTHLY -> "VALOR POR MÊS"
+                else -> "VALOR"
+            },
             cents = state.amountCents,
             color = typeColors.getValue(state.type),
-            editing = keypadOpen,
-            onClick = {
-                focusManager.clearFocus() // closes the system keyboard if it is up
-                keypadOpen = !keypadOpen
-            },
+            onCentsChange = { onAction(TransactionFormAction.SetAmount(it)) },
         )
         TextInput(
             value = state.description,
@@ -156,7 +120,7 @@ fun TransactionFormScreen(
 
         val typeCategories = state.categories.filter { it.type == state.type }
         if (state.type != TransactionType.TRANSFER && typeCategories.isEmpty()) {
-            Field("Categoria") {
+            Field("Categoria (opcional)") {
                 Tile(Modifier.fillMaxWidth()) {
                     Text(
                         if (state.type == TransactionType.EXPENSE) "Nenhuma categoria de despesa" else "Nenhuma categoria de receita",
@@ -169,13 +133,14 @@ fun TransactionFormScreen(
                 }
             }
         } else if (state.type != TransactionType.TRANSFER) {
-            Field("Categoria") {
+            Field("Categoria (opcional)") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     typeCategories.forEach { category ->
                         ChoiceChip(
                             label = category.name,
                             selected = category.id == state.categoryId,
-                            onClick = { onAction(TransactionFormAction.SelectCategory(category.id)) },
+                            // Tapping the selected one again leaves the transaction without a category.
+                            onClick = { onAction(TransactionFormAction.SelectCategory(category.id.takeIf { it != state.categoryId })) },
                             icon = category.icon.drawable(),
                             iconTint = Color(category.color),
                         )
@@ -205,7 +170,8 @@ fun TransactionFormScreen(
         } else {
             Field(sourceLabel) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    state.accounts.forEach { account ->
+                    // Archived ones only while picked, so an old transaction still shows where it went.
+                    state.accounts.filter { !it.archived || state.source == MoneySource.OfAccount(it.id) }.forEach { account ->
                         val source = MoneySource.OfAccount(account.id)
                         ChoiceChip(
                             label = account.name,
@@ -215,7 +181,7 @@ fun TransactionFormScreen(
                         )
                     }
                     if (state.type == TransactionType.EXPENSE) {
-                        state.cards.forEach { card ->
+                        state.cards.filter { !it.archived || state.source == MoneySource.OfCard(it.id) }.forEach { card ->
                             val source = MoneySource.OfCard(card.id)
                             ChoiceChip(
                                 label = card.nickname,
@@ -230,21 +196,48 @@ fun TransactionFormScreen(
         }
 
         if (state.type == TransactionType.TRANSFER && state.accounts.isNotEmpty()) {
-            Field("Para", hint = if (state.accounts.size < 2) "Cadastre outra conta para transferir entre elas." else null) {
+            val toCard = state.destination is MoneySource.OfCard
+            Field(
+                "Para",
+                hint = when {
+                    toCard -> "Para um cartão, é o pagamento da fatura: sai do saldo da conta e libera o limite, sem contar como gasto."
+                    state.accounts.size < 2 && state.cards.isEmpty() -> "Cadastre outra conta para transferir entre elas."
+                    else -> null
+                },
+            ) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    state.accounts.filter { it.id != state.source?.id }.forEach { account ->
+                    state.accounts.filter {
+                        MoneySource.OfAccount(it.id) != state.source && (!it.archived || state.destination == MoneySource.OfAccount(it.id))
+                    }.forEach { account ->
+                        val destination = MoneySource.OfAccount(account.id)
                         ChoiceChip(
                             label = account.name,
-                            selected = account.id == state.destinationAccountId,
-                            onClick = { onAction(TransactionFormAction.SelectDestination(account.id)) },
+                            selected = state.destination == destination,
+                            onClick = { onAction(TransactionFormAction.SelectDestination(destination)) },
                             leading = { InstitutionMark(account.institution, GenericAccountIcon, size = 20.dp) },
+                        )
+                    }
+                    state.cards.filter { !it.archived || state.destination == MoneySource.OfCard(it.id) }.forEach { card ->
+                        val destination = MoneySource.OfCard(card.id)
+                        ChoiceChip(
+                            label = "Fatura ${card.nickname}",
+                            selected = state.destination == destination,
+                            onClick = { onAction(TransactionFormAction.SelectDestination(destination)) },
+                            leading = { InstitutionMark(card.issuer, GenericCardIcon, size = 20.dp) },
                         )
                     }
                 }
             }
         }
 
-        Field("Data") {
+        Field(
+            when (state.repeats) {
+                Repeat.MONTHLY -> "Primeira vez"
+                Repeat.INSTALLMENTS -> if (state.paidBefore > 0) "Vencimento da próxima parcela" else "Primeira parcela"
+                Repeat.NONE -> "Data"
+            },
+            hint = if (state.repeats == Repeat.MONTHLY) "Repete todo dia ${state.date.dayOfMonth}." else null,
+        ) {
             DateChips(state.date, today, onDateChange = { onAction(TransactionFormAction.SetDate(it)) })
         }
 
@@ -255,138 +248,154 @@ fun TransactionFormScreen(
             onCheckedChange = { onAction(TransactionFormAction.SetPaid(it)) },
         )
 
-        if (state.allowsInstallments) {
-            Field(
-                "Parcelas",
-                hint = if (state.installments > 1 && state.amountCents > 0) {
-                    "${state.installments}x de ${Money.format(state.amountCents / state.installments)}"
-                } else {
-                    null
-                },
-            ) {
-                Stepper(
-                    value = state.installments,
-                    onValueChange = { onAction(TransactionFormAction.SetInstallments(it)) },
-                    range = 1..MAX_INSTALLMENTS,
-                    format = { "${it}x" },
-                    valueLabel = "parcelas",
-                )
-            }
+        if (state.allowsRepeat) {
+            RepeatFields(state, onAction)
         }
 
         if (onDelete != null) {
-            TextButton(onClick = { confirmDelete = true }, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp)) {
-                Icon(painterResource(R.drawable.ic_delete), contentDescription = null, tint = colors.danger, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Excluir lançamento", style = MaterialTheme.typography.labelLarge, color = colors.danger)
-            }
+            DeleteButton(
+                label = "Excluir lançamento",
+                confirmTitle = "Excluir lançamento?",
+                confirmText = "Ele sai do saldo e dos relatórios. Não dá para desfazer.",
+                onDelete = onDelete,
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp),
+            )
         }
-    }
-    if (confirmDelete && onDelete != null) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Excluir lançamento?") },
-            text = { Text("Ele sai do saldo e dos relatórios. Não dá para desfazer.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDelete = false
-                    onDelete()
-                }) { Text("Excluir", color = colors.danger) }
-            },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancelar", color = colors.dim) } },
-            containerColor = colors.bg2,
-            titleContentColor = colors.text,
-            textContentColor = colors.dim,
-        )
     }
 }
 
 /**
- * The amount (shrinking to fit long values), as a tappable box that opens the keypad: outlined like a field, with a pencil and a
- * hint while the keypad is closed, and highlighted while it is open.
+ * The amount, typed on the phone's number keyboard: digits push in from the right, so no comma is needed.
+ * A pencil beside it and a hint below show it can be tapped; while typing, the pencil lights up and the hint hides.
  */
 @Composable
-private fun AmountDisplay(cents: Long, color: Color, editing: Boolean, onClick: () -> Unit) {
+private fun AmountInput(label: String, cents: Long, color: Color, onCentsChange: (Long) -> Unit) {
     val colors = FenvorTheme.colors
     val text = Money.format(cents)
+    var editing by remember { mutableStateOf(false) }
     val pencil by animateColorAsState(if (editing) colors.accent2 else colors.faint, label = "amountPencil")
+    // shortcut: text fields can't auto-size, so the size steps down by length; enough up to R$ 999.999.999,99.
+    val size = when {
+        text.length <= 10 -> 44.sp
+        text.length <= 13 -> 36.sp
+        else -> 28.sp
+    }
     Column(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 4.dp)) {
-        Text("VALOR", style = MaterialTheme.typography.labelSmall, color = colors.faint)
-        // Just the amount, with a small pencil beside it as the hint that it can be tapped.
-        Row(
-            Modifier
-                .clip(MaterialTheme.shapes.small)
-                .clickable(role = Role.Button, onClickLabel = if (editing) "Fechar teclado" else "Digitar valor", onClick = onClick)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = colors.faint)
+        BasicTextField(
+            value = TextFieldValue(text, selection = TextRange(text.length)),
+            onValueChange = { onCentsChange(Money.centsFromDigits(it.text)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+            textStyle = MaterialTheme.typography.displayMedium.copy(color = color, fontSize = size),
+            cursorBrush = SolidColor(color),
+            modifier = Modifier
+                .fillMaxWidth()
                 .padding(vertical = 4.dp)
-                .semantics(mergeDescendants = true) { contentDescription = "Valor: $text" },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BasicText(
-                text = text,
-                style = MaterialTheme.typography.displayMedium.copy(color = color),
-                maxLines = 1,
-                autoSize = TextAutoSize.StepBased(minFontSize = 20.sp, maxFontSize = 44.sp),
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            Spacer(Modifier.width(10.dp))
-            Icon(painterResource(R.drawable.ic_edit), contentDescription = null, tint = pencil, modifier = Modifier.size(18.dp))
-        }
+                .onFocusChanged { editing = it.isFocused }
+                .semantics { contentDescription = label },
+            decorationBox = { field ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f, fill = false)) { field() }
+                    Spacer(Modifier.width(10.dp))
+                    Icon(painterResource(R.drawable.ic_edit), contentDescription = null, tint = pencil, modifier = Modifier.size(18.dp))
+                }
+            },
+        )
         if (!editing) {
             Text("Toque no valor para digitar", style = MaterialTheme.typography.bodySmall, color = colors.faint)
         }
     }
 }
 
-private val KEYPAD_ROWS = listOf(
-    listOf("1", "2", "3"),
-    listOf("4", "5", "6"),
-    listOf("7", "8", "9"),
-    listOf("00", "0", "⌫"),
-)
-
+/**
+ * The "Fixo ou parcelado" switch and, when on, how it repeats: every month (salary, a service) or in
+ * installments (purchase, financing, consortium: how many, how many already paid or paid off early),
+ * plus the text that tells its bank notification apart.
+ */
 @Composable
-private fun AmountKeypad(
-    onDigit: (Int) -> Unit,
-    onBackspace: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+private fun RepeatFields(state: TransactionFormUiState, onAction: (TransactionFormAction) -> Unit) {
     val colors = FenvorTheme.colors
-    val haptic = LocalHapticFeedback.current
-    val shape = MaterialTheme.shapes.small
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        KEYPAD_ROWS.forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                row.forEach { key ->
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .clip(shape)
-                            .background(colors.surface)
-                            .border(1.dp, colors.border, shape)
-                            .clickable(role = Role.Button) {
-                                haptic.performHapticFeedback(HapticFeedbackType.KeyboardTap)
-                                when (key) {
-                                    "⌫" -> onBackspace()
-                                    "00" -> repeat(2) { onDigit(0) }
-                                    else -> onDigit(key.toInt())
-                                }
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (key == "⌫") {
-                            Icon(painterResource(R.drawable.ic_backspace), contentDescription = "Apagar", tint = colors.slate)
-                        } else {
-                            Text(key, style = MaterialTheme.typography.titleLarge, color = colors.text, textAlign = TextAlign.Center)
+    SwitchRow(
+        title = if (state.type == TransactionType.INCOME) "Receita fixa" else "Fixo ou parcelado",
+        description = if (state.type == TransactionType.INCOME) {
+            "Salário ou outro ganho que entra todo mês."
+        } else {
+            "Serviço pago todo mês, compra parcelada, financiamento ou consórcio."
+        },
+        checked = state.repeats != Repeat.NONE,
+        onCheckedChange = { onAction(TransactionFormAction.SetRepeat(if (it) Repeat.MONTHLY else Repeat.NONE)) },
+    )
+    AnimatedVisibility(
+        visible = state.repeats != Repeat.NONE,
+        enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+        exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+    ) {
+        Column {
+            if (state.type == TransactionType.EXPENSE) {
+                Segmented(
+                    options = listOf(Repeat.MONTHLY, Repeat.INSTALLMENTS),
+                    selected = state.repeats,
+                    onSelect = { onAction(TransactionFormAction.SetRepeat(it)) },
+                    label = { if (it == Repeat.MONTHLY) "Todo mês" else "Parcelado" },
+                    modifier = Modifier.padding(top = 14.dp),
+                )
+            }
+            if (state.repeats == Repeat.INSTALLMENTS) {
+                Field("Tag", hint = if (state.amountIsTotal) "Compra: digite o valor total, o app divide." else "Digite o valor de cada parcela.") {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PlanKinds.forEach { kind ->
+                            ChoiceChip(kind.label(), selected = state.planKind == kind, onClick = { onAction(TransactionFormAction.SetPlanKind(kind)) })
                         }
                     }
                 }
+                val total = state.installmentCents * state.installments
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CountInput("Parcelas", state.installments, { onAction(TransactionFormAction.SetInstallments(it)) }, Modifier.weight(1f))
+                    CountInput("Já pagas", state.paidBefore, { onAction(TransactionFormAction.SetPaidBefore(it)) }, Modifier.weight(1f))
+                    CountInput("Adiantadas", state.anticipated, { onAction(TransactionFormAction.SetAnticipated(it)) }, Modifier.weight(1f))
+                }
+                val remaining = state.remainingInstallments
+                Text(
+                    when {
+                        state.installments < 2 -> "Informe pelo menos 2 parcelas."
+                        remaining < 1 -> "Já pagas e adiantadas somam todas as parcelas: não falta nenhuma."
+                        state.amountCents == 0L -> "Faltam $remaining parcelas."
+                        else -> "${state.installments}x de ${Money.format(state.installmentCents)} · total ${Money.format(total)}. " +
+                            "Faltam $remaining, que aparecem nos próximos meses."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (state.installments < 2 || remaining < 1) colors.danger else colors.faint,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
             }
+            TextInput(
+                value = state.keyword,
+                onValueChange = { onAction(TransactionFormAction.SetKeyword(it)) },
+                label = "Palavra na notificação",
+                placeholder = state.description.trim().ifEmpty { "Ex.: Netflix" },
+                hint = "Um trecho que aparece na notificação do banco, como o nome da empresa ou do serviço. " +
+                    "Quando ela chegar com um valor parecido, o app dá baixa neste item em vez de criar outro lançamento.",
+            )
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val PlanKinds = listOf(CommitmentKind.PURCHASE, CommitmentKind.FINANCING, CommitmentKind.CONSORTIUM)
+
+/** A count typed with the number keyboard; empty reads as 0. */
+@Composable
+private fun CountInput(label: String, value: Int, onValueChange: (Int) -> Unit, modifier: Modifier = Modifier) {
+    TextInput(
+        value = if (value == 0) "" else value.toString(),
+        onValueChange = { text -> onValueChange(text.filter(Char::isDigit).take(3).toIntOrNull() ?: 0) },
+        label = label,
+        placeholder = "0",
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = modifier,
+    )
+}
+
 @Composable
 private fun DateChips(date: LocalDate, today: LocalDate, onDateChange: (LocalDate) -> Unit) {
     var picking by rememberSaveable { mutableStateOf(false) }
