@@ -1,0 +1,58 @@
+package fenvor.financa.navigation
+
+import fenvor.financa.FenvorApp
+import fenvor.financa.core.data.FinanceRepository
+import fenvor.financa.core.model.Account
+import fenvor.financa.core.model.Category
+import fenvor.financa.core.model.CreditCard
+import fenvor.financa.core.model.FinanceData
+import fenvor.financa.core.model.Transaction
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/**
+ * The app's data for every screen, and the saves. Saves run in [viewModelScope], so closing the
+ * form right after "Salvar" doesn't cancel them.
+ */
+class FinanceViewModel(private val repository: FinanceRepository) : ViewModel() {
+    /** Null until the database has answered for the first time. */
+    val data: StateFlow<FinanceData?> =
+        repository.data.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun saveAccount(account: Account, onSaved: (id: Long) -> Unit = {}) {
+        viewModelScope.launch { onSaved(repository.saveAccount(account)) }
+    }
+
+    fun saveCard(card: CreditCard, onSaved: (id: Long) -> Unit = {}) {
+        viewModelScope.launch { onSaved(repository.saveCard(card)) }
+    }
+
+    fun saveCategory(category: Category, onSaved: (id: Long) -> Unit = {}) {
+        viewModelScope.launch { onSaved(repository.saveCategory(category)) }
+    }
+
+    fun saveTransactions(transactions: List<Transaction>) {
+        viewModelScope.launch { repository.saveTransactions(transactions) }
+    }
+
+    fun deleteTransaction(id: Long) {
+        viewModelScope.launch { repository.deleteTransaction(id) }
+    }
+
+    fun deleteAllFinanceData() {
+        viewModelScope.launch { repository.deleteAllFinanceData() }
+    }
+
+    companion object {
+        val Factory = viewModelFactory {
+            initializer { FinanceViewModel((this[APPLICATION_KEY] as FenvorApp).repository) }
+        }
+    }
+}

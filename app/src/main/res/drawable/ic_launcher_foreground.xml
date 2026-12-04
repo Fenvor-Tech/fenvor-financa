@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fenvor mark, same points as core/designsystem/component/FenvorLogo.kt. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:scaleX="0.0519" android:scaleY="0.0519" android:translateX="29.64" android:translateY="28">
+        <path android:fillColor="#FFFFFFFF" android:strokeColor="#FF000000" android:strokeWidth="22" android:strokeLineJoin="round" android:pathData="M0,248L449,0L449,204L200,340L200,546L0,432Z" />
+        <path android:fillColor="#FFFFFFFF" android:strokeColor="#FF000000" android:strokeWidth="22" android:strokeLineJoin="round" android:pathData="M490,0L939,248L939,546L736,434L736,342L490,204Z" />
+        <path android:fillColor="#FF008CFF" android:strokeColor="#FF000000" android:strokeWidth="22" android:strokeLineJoin="round" android:pathData="M0,484L200,595L200,667L449,802L449,1002L0,751Z" />
+        <path android:fillColor="#FF008CFF" android:strokeColor="#FF000000" android:strokeWidth="22" android:strokeLineJoin="round" android:pathData="M736,484L939,595L939,751L490,1002L490,802L736,668Z" />
+    </group>
+</vector>
